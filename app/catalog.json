@@ -1,0 +1,20 @@
+{
+  "_about": "Index of the version lists, one file per service in catalog/. Built into the app and synced from the main branch, so a new version only needs a change to its file. Format: app/packaging/README.md.",
+  "schema": 2,
+  "platforms": [
+    "windows-x64",
+    "windows-arm64",
+    "macos-arm64"
+  ],
+  "services": {
+    "nginx": "catalog/nginx.json",
+    "php": "catalog/php.json",
+    "mysql": "catalog/mysql.json",
+    "postgresql": "catalog/postgresql.json",
+    "mongodb": "catalog/mongodb.json",
+    "redis": "catalog/redis.json",
+    "memcached": "catalog/memcached.json",
+    "mailpit": "catalog/mailpit.json",
+    "rustfs": "catalog/rustfs.json"
+  }
+}

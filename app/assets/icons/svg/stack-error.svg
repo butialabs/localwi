@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 200 200" role="img">
+  <title>Localwi: Error</title>
+  <path d="M22 122A78 30 0 0 0 178 122L178 134A78 30 0 0 1 22 134Z" fill="#6B1814"/>
+  <ellipse cx="100" cy="122" rx="78" ry="30" fill="#9C2B25"/>
+  <ellipse cx="100" cy="122" rx="74.5" ry="28" fill="#DA3B36"/>
+  <ellipse cx="100" cy="122" rx="72.5" ry="27" fill="none" stroke="#AD2722" stroke-width="4" stroke-opacity="0.45"/>
+  <path d="M22 94A78 30 0 0 0 178 94L178 106A78 30 0 0 1 22 106Z" fill="#6B1814"/>
+  <ellipse cx="100" cy="94" rx="78" ry="30" fill="#9C2B25"/>
+  <ellipse cx="100" cy="94" rx="74.5" ry="28" fill="#DA3B36"/>
+  <ellipse cx="100" cy="94" rx="72.5" ry="27" fill="none" stroke="#AD2722" stroke-width="4" stroke-opacity="0.45"/>
+  <path d="M22 66A78 30 0 0 0 178 66L178 78A78 30 0 0 1 22 78Z" fill="#6B1814"/>
+  <ellipse cx="100" cy="66" rx="78" ry="30" fill="#9C2B25"/>
+  <ellipse cx="100" cy="66" rx="74.5" ry="28" fill="#DA3B36"/>
+  <ellipse cx="100" cy="66" rx="72.5" ry="27" fill="none" stroke="#AD2722" stroke-width="4" stroke-opacity="0.45"/>
+  <ellipse cx="100" cy="66" rx="50" ry="19" fill="#EC6E5E"/>
+  <g stroke="#F8B9AE" stroke-width="1.8" stroke-linecap="round" stroke-opacity="0.8">
+    <line x1="104.14" y1="60.05" x2="116.05" y2="42.94"/>
+    <line x1="111.31" y1="61.64" x2="143.84" y2="49.12"/>
+    <line x1="115.45" y1="64.41" x2="159.89" y2="59.82"/>
+    <line x1="115.45" y1="67.59" x2="159.89" y2="72.18"/>
+    <line x1="111.31" y1="70.36" x2="143.84" y2="82.88"/>
+    <line x1="104.14" y1="71.95" x2="116.05" y2="89.06"/>
+    <line x1="95.86" y1="71.95" x2="83.95" y2="89.06"/>
+    <line x1="88.69" y1="70.36" x2="56.16" y2="82.88"/>
+    <line x1="84.55" y1="67.59" x2="40.11" y2="72.18"/>
+    <line x1="84.55" y1="64.41" x2="40.11" y2="59.82"/>
+    <line x1="88.69" y1="61.64" x2="56.16" y2="49.12"/>
+    <line x1="95.86" y1="60.05" x2="83.95" y2="42.94"/>
+  </g>
+  <g fill="#2A0E0B">
+    <ellipse cx="100" cy="52" rx="2.2" ry="1.7" transform="rotate(-90 100 52)"/>
+    <ellipse cx="118" cy="53.9" rx="2.5" ry="1.7" transform="rotate(-33.7 118 53.9)"/>
+    <ellipse cx="131.2" cy="59" rx="3.7" ry="1.7" transform="rotate(-12.5 131.2 59)"/>
+    <ellipse cx="136" cy="66" rx="4.2" ry="1.7"/>
+    <ellipse cx="131.2" cy="73" rx="3.7" ry="1.7" transform="rotate(12.5 131.2 73)"/>
+    <ellipse cx="118" cy="78.1" rx="2.5" ry="1.7" transform="rotate(33.7 118 78.1)"/>
+    <ellipse cx="100" cy="80" rx="2.2" ry="1.7" transform="rotate(90 100 80)"/>
+    <ellipse cx="82" cy="78.1" rx="2.5" ry="1.7" transform="rotate(-33.7 82 78.1)"/>
+    <ellipse cx="68.8" cy="73" rx="3.7" ry="1.7" transform="rotate(-12.5 68.8 73)"/>
+    <ellipse cx="64" cy="66" rx="4.2" ry="1.7"/>
+    <ellipse cx="68.8" cy="59" rx="3.7" ry="1.7" transform="rotate(12.5 68.8 59)"/>
+    <ellipse cx="82" cy="53.9" rx="2.5" ry="1.7" transform="rotate(33.7 82 53.9)"/>
+  </g>
+  <ellipse cx="100" cy="66" rx="12" ry="5" fill="#FFEDE7"/>
+  <path d="M34.2 57.1A70 26 0 0 1 65 43.5" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-opacity="0.3"/>
+</svg>

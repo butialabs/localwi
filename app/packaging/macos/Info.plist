@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>Localwi</string>
+  <key>CFBundleDisplayName</key>
+  <string>Localwi</string>
+  <key>CFBundleIdentifier</key>
+  <string>com.butialabs.localwi</string>
+  <key>CFBundleExecutable</key>
+  <string>localwi</string>
+  <key>CFBundleIconFile</key>
+  <string>localwi</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>@VERSION@</string>
+  <key>CFBundleVersion</key>
+  <string>@VERSION@</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>13.0</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.developer-tools</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSHumanReadableCopyright</key>
+  <string>GNU AGPL v3</string>
+  <!-- Opening Terminal for a project ("tell application Terminal") and asking for the
+       administrator password to write /etc/hosts go through Apple events. -->
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Localwi opens Terminal in your project folders and asks macOS for permission to update the hosts file.</string>
+</dict>
+</plist>

@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+PackageIdentifier: Butialabs.Localwi
+PackageVersion: 0.9.0
+InstallerType: inno
+Scope: user
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+UpgradeBehavior: install
+ProductCode: '{6D3B7C1E-4A2F-4E8B-9C5D-1F0A2B3C4D5E}_is1'
+ReleaseDate: 2026-11-28
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/butialabs/localwi/releases/download/0.9.0/localwi-0.9.0-windows-x64-setup.exe
+  InstallerSha256: 0D8BD4E8D473729BFB690F86B139B4E33767E1E5C0F5D0BE6435633803ADD077
+- Architecture: arm64
+  InstallerUrl: https://github.com/butialabs/localwi/releases/download/0.9.0/localwi-0.9.0-windows-arm64-setup.exe
+  InstallerSha256: 8800BB04DA6B5EB7D02C87A804D781690F6BCD0511CCF263A6B8E70473A0F10D
+ManifestType: installer
+ManifestVersion: 1.10.0

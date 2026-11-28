@@ -1,0 +1,29 @@
+{
+  "service": "postgresql",
+  "packages": [
+    {
+      "name": "PostgreSQL", "version": "17.2",
+      "downloads": {
+        "windows-x64": {"url": "https://get.enterprisedb.com/postgresql/postgresql-17.2-1-windows-x64-binaries.zip", "folder": "postgresql-17.2"}
+      }
+    },
+    {
+      "name": "PostgreSQL", "version": "16.6",
+      "downloads": {
+        "windows-x64": {"url": "https://get.enterprisedb.com/postgresql/postgresql-16.6-1-windows-x64-binaries.zip", "folder": "postgresql-16.6"}
+      }
+    },
+    {
+      "name": "PostgreSQL", "version": "17.12",
+      "downloads": {
+        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/f68407657ad294471eb4b2e65d193df26edf729f.tar.gz", "nix": "postgresql_17", "folder": "postgresql-17.12"}
+      }
+    },
+    {
+      "name": "PostgreSQL", "version": "16.16",
+      "downloads": {
+        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/f68407657ad294471eb4b2e65d193df26edf729f.tar.gz", "nix": "postgresql_16", "folder": "postgresql-16.16"}
+      }
+    }
+  ]
+}

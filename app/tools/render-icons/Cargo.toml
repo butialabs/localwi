@@ -1,0 +1,14 @@
+# Turns the logo SVGs in app/assets/icons/svg/ into the PNG and ICO files the app embeds
+# (app/assets/icons). A tool for the repository, not part of localwi.exe:
+#   cargo run --manifest-path app/tools/render-icons/Cargo.toml
+[package]
+name = "render-icons"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+resvg = "0.45"
+ico = "0.4"

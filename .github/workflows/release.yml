@@ -1,0 +1,263 @@
+name: Release
+
+on:
+  push:
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  SIGNING: ${{ vars.SIGNING }}
+
+jobs:
+  build:
+    name: Windows ${{ matrix.arch }}
+    runs-on: windows-2022
+    # Holds SIGNPATH_API_TOKEN. Limit it to version tags in Settings > Environments > signing
+    # (deployment tags rule), so no other branch or workflow can read the token.
+    environment: signing
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        working-directory: app
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: x64
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            target: aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Version from the tag
+        shell: bash
+        run: |
+          V="${GITHUB_REF_NAME}"
+          if [[ ! "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The tag must be a version like 1.2.3 (got '$V')"; exit 1
+          fi
+          sed -i -E "0,/^version = \".*\"/s//version = \"$V\"/" Cargo.toml
+          grep -m1 '^version' Cargo.toml
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+          key: release-${{ matrix.target }}
+
+      - name: Build
+        shell: bash
+        run: |
+          cargo update --workspace
+          cargo build --release --locked --target ${{ matrix.target }}
+          mkdir -p unsigned
+          cp "target/${{ matrix.target }}/release/localwi.exe" unsigned/localwi.exe
+
+      # ---- Sign localwi.exe (only with SIGNING=signpath) ----
+      - name: Upload the unsigned program for signing
+        id: unsigned-exe
+        if: env.SIGNING == 'signpath'
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-exe-${{ matrix.arch }}
+          path: app/unsigned/localwi.exe
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Sign the program (SignPath)
+        if: env.SIGNING == 'signpath'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: localwi
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: exe
+          github-artifact-id: ${{ steps.unsigned-exe.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: app/signed-exe
+
+      - name: Use the signed program
+        if: env.SIGNING == 'signpath'
+        shell: pwsh
+        run: |
+          $s = Get-AuthenticodeSignature signed-exe/localwi.exe
+          if ($s.Status -ne 'Valid') { Write-Error "localwi.exe signature: $($s.Status) $($s.StatusMessage)"; exit 1 }
+          Write-Host "Signed by: $($s.SignerCertificate.Subject)"
+          Copy-Item signed-exe/localwi.exe unsigned/localwi.exe -Force
+
+      - name: Portable zip
+        shell: pwsh
+        run: |
+          $v = $env:VERSION; $a = '${{ matrix.arch }}'
+          $exe = "unsigned/localwi.exe"   # signed by now when SIGNING=signpath
+          New-Item -ItemType Directory -Force dist, "stage/$a/locales" | Out-Null
+          Copy-Item $exe "stage/$a/localwi.exe"
+          Copy-Item locales/README.md "stage/$a/locales/README.md"
+          Copy-Item ../LICENSE "stage/$a/LICENSE.txt"
+          Compress-Archive -Path "stage/$a/*" -DestinationPath "dist/localwi-$v-windows-$a.zip" -CompressionLevel Optimal
+
+      - name: Installer
+        shell: pwsh
+        run: |
+          # A fixed Inno Setup version, so a new upload to Chocolatey never changes the installer build.
+          choco upgrade innosetup --version=6.7.1 --allow-downgrade -y --no-progress | Out-Null
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc /Qp "/DAppVersion=$env:VERSION" "/DArch=${{ matrix.arch }}" "/DSourceDir=$PWD\stage\${{ matrix.arch }}" "/O$PWD\dist" packaging\windows\localwi.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # ---- Sign the installer (only with SIGNING=signpath) ----
+      - name: Upload the unsigned installer for signing
+        id: unsigned-setup
+        if: env.SIGNING == 'signpath'
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-setup-${{ matrix.arch }}
+          path: app/dist/*-setup.exe
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Sign the installer (SignPath)
+        if: env.SIGNING == 'signpath'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: localwi
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: setup
+          github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: app/signed-setup
+
+      - name: Use the signed installer
+        if: env.SIGNING == 'signpath'
+        shell: pwsh
+        run: |
+          $name = "localwi-$env:VERSION-windows-${{ matrix.arch }}-setup.exe"
+          $s = Get-AuthenticodeSignature "signed-setup/$name"
+          if ($s.Status -ne 'Valid') { Write-Error "$name signature: $($s.Status) $($s.StatusMessage)"; exit 1 }
+          Copy-Item "signed-setup/$name" "dist/$name" -Force
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-${{ matrix.arch }}
+          path: app/dist/*
+          if-no-files-found: error
+
+  macos:
+    name: macOS arm64
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Version from the tag
+        run: |
+          V="${GITHUB_REF_NAME}"
+          if [[ ! "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The tag must be a version like 1.2.3 (got '$V')"; exit 1
+          fi
+          # The first version line is localwi's own (macOS sed has no 0,/re/ address).
+          awk -v v="$V" '!done && /^version = "/ { print "version = \"" v "\""; done = 1; next } { print }' Cargo.toml > Cargo.toml.new
+          mv Cargo.toml.new Cargo.toml
+          grep -m1 '^version' Cargo.toml
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+          key: release-macos
+
+      # Signed ad hoc (no Apple Developer ID yet): people open it the first time with right
+      # click > Open; the release notes say so.
+      - name: Build Localwi.app
+        run: |
+          cargo update --workspace
+          cargo build --release --locked
+          packaging/macos/bundle.sh target/release/localwi "$VERSION" dist
+          rm -rf dist/Localwi.app
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-arm64
+          path: app/dist/*.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    needs: [build, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '{windows,macos}-*'
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum localwi-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Release notes header
+        run: |
+          printf '%s\n' "**macOS (Apple silicon):** localwi-${GITHUB_REF_NAME}-macos-arm64.zip holds Localwi.app, signed ad hoc (no Apple Developer ID). The first time, right click it > Open > Open, or run: xattr -dr com.apple.quarantine Localwi.app. Its services come from Nix: install Nix once (Localwi shows the command)." > notes.md
+          cat notes.md
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          name: Localwi ${{ github.ref_name }}
+          body_path: notes.md
+          files: dist/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+
+  winget:
+    name: Update winget
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      HAS_TOKEN: ${{ secrets.WINGET_TOKEN != '' }}
+    steps:
+      - name: Open the winget-pkgs PR
+        if: env.HAS_TOKEN == 'true'
+        uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2
+        with:
+          identifier: Butialabs.Localwi
+          installers-regex: '-windows-(x64|arm64)-setup\.exe$'
+          release-notes-url: https://github.com/${{ github.repository }}/releases/tag/${{ github.ref_name }}
+          token: ${{ secrets.WINGET_TOKEN }}
+          fork-user: ${{ vars.WINGET_FORK_USER || github.repository_owner }}

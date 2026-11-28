@@ -1,0 +1,12 @@
+# Build output
+/target
+
+# Pictures from --screenshot checks
+/shots
+
+# Release packaging output (made by .github/workflows/release.yml)
+/dist
+/stage
+
+# Cargo.lock belongs in the repository: Localwi is an application and CI builds with --locked.
+!/Cargo.lock

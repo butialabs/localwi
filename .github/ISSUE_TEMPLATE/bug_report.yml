@@ -1,0 +1,127 @@
+name: Bug report
+description: Something in Localwi doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing Localwi. A few details about your machine help a lot.
+        For a security problem, don't open an issue: see [SECURITY.md](https://github.com/butialabs/localwi/blob/main/.github/SECURITY.md).
+
+  - type: input
+    id: version
+    attributes:
+      label: Localwi version
+      description: Shown in Preferences > Updates ("You have Localwi ...").
+      placeholder: "0.4.0"
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Run `winver` to see it.
+      placeholder: "Windows 11 24H2 (26100.2314)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: arch
+    attributes:
+      label: Architecture
+      options:
+        - x64
+        - arm64
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed it
+      options:
+        - Installer (setup.exe)
+        - Portable (zip)
+        - Built from source
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: What it's about
+      multiple: true
+      options:
+        - Nginx
+        - PHP
+        - MySQL
+        - MariaDB
+        - PostgreSQL
+        - MongoDB
+        - Redis
+        - Memcached
+        - Mailpit
+        - Projects
+        - Processes (Procfile)
+        - Scheduled tasks (cron)
+        - HTTPS / certificates
+        - Hosts file
+        - Installing versions
+        - Updater
+        - System tray
+        - Installer / uninstaller
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: service-version
+    attributes:
+      label: Service version
+      description: If it's about a service, which version (from its Versions tab).
+      placeholder: "PHP 8.4.14"
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Add a project of type PHP with the Laravel template
+        2. Start Nginx and PHP
+        3. Open https://myapp.test
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Error messages exactly as shown. A screenshot helps too.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        The last lines of the relevant log from the `usr\logs\` folder next to `localwi.exe`
+        (for example `nginx.log`, `php.log`, `project-<name>-<process>.log`, `cron-<name>.log`).
+        For Nginx, also `error.log` from the Nginx folder (the service's Logs tab shows the paths).
+      render: text
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Before sending
+      options:
+        - label: I removed passwords, tokens, and private or customer data from the logs and screenshots.
+          required: true

@@ -1,0 +1,65 @@
+{
+  "service": "mysql",
+  "packages": [
+    {
+      "name": "MariaDB", "version": "11.8.9",
+      "downloads": {
+        "windows-x64": {"url": "https://archive.mariadb.org/mariadb-11.8.9/winx64-packages/mariadb-11.8.9-winx64.zip", "folder": "mariadb-11.8.9-winx64"}
+      }
+    },
+    {
+      "name": "MariaDB", "version": "11.4.4",
+      "downloads": {
+        "windows-x64": {"url": "https://archive.mariadb.org/mariadb-11.4.4/winx64-packages/mariadb-11.4.4-winx64.zip", "folder": "mariadb-11.4.4-winx64"}
+      }
+    },
+    {
+      "name": "MariaDB", "version": "10.11.10",
+      "downloads": {
+        "windows-x64": {"url": "https://archive.mariadb.org/mariadb-10.11.10/winx64-packages/mariadb-10.11.10-winx64.zip", "folder": "mariadb-10.11.10-winx64"}
+      }
+    },
+    {
+      "name": "MySQL", "version": "8.4.3",
+      "downloads": {
+        "windows-x64": {"url": "https://cdn.mysql.com/archives/mysql-8.4/mysql-8.4.3-winx64.zip", "folder": "mysql-8.4.3-winx64"}
+      }
+    },
+    {
+      "name": "MySQL", "version": "8.0.40",
+      "downloads": {
+        "windows-x64": {"url": "https://cdn.mysql.com/archives/mysql-8.0/mysql-8.0.40-winx64.zip", "folder": "mysql-8.0.40-winx64"}
+      }
+    },
+    {
+      "name": "MariaDB", "version": "11.8.9",
+      "downloads": {
+        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/f68407657ad294471eb4b2e65d193df26edf729f.tar.gz", "nix": "mariadb_118", "folder": "mariadb-11.8.9"}
+      }
+    },
+    {
+      "name": "MariaDB", "version": "11.4.13",
+      "downloads": {
+        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/f68407657ad294471eb4b2e65d193df26edf729f.tar.gz", "nix": "mariadb_114", "folder": "mariadb-11.4.13"}
+      }
+    },
+    {
+      "name": "MariaDB", "version": "10.11.19",
+      "downloads": {
+        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/f68407657ad294471eb4b2e65d193df26edf729f.tar.gz", "nix": "mariadb_1011", "folder": "mariadb-10.11.19"}
+      }
+    },
+    {
+      "name": "MySQL", "version": "8.4.11",
+      "downloads": {
+        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/f68407657ad294471eb4b2e65d193df26edf729f.tar.gz", "nix": "mysql84", "folder": "mysql-8.4.11"}
+      }
+    },
+    {
+      "name": "MySQL", "version": "8.0.46",
+      "downloads": {
+        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/b6018f87da91d19d0ab4cf979885689b469cdd41.tar.gz", "nix": "mysql80", "folder": "mysql-8.0.46"}
+      }
+    }
+  ]
+}

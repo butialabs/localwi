@@ -1,0 +1,17 @@
+{
+  "service": "memcached",
+  "packages": [
+    {
+      "name": "Memcached", "version": "1.6.8",
+      "downloads": {
+        "windows-x64": {"url": "https://github.com/jefyt/memcached-windows/releases/download/1.6.8_mingw/memcached-1.6.8-win64-mingw.zip", "folder": "memcached-1.6.8-win64-mingw"}
+      }
+    },
+    {
+      "name": "Memcached", "version": "1.6.45",
+      "downloads": {
+        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/f68407657ad294471eb4b2e65d193df26edf729f.tar.gz", "nix": "memcached", "folder": "memcached-1.6.45"}
+      }
+    }
+  ]
+}

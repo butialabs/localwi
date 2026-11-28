@@ -1,0 +1,26 @@
+name: Idea or feature request
+description: Something Localwi could do, or do better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The problem or the workflow, more than the solution.
+      placeholder: "I run several Laravel projects and have to start each queue worker by hand..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would help
+      description: How you imagine it working in Localwi.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do today instead
+      description: Workarounds or other tools you use for this.

@@ -1,0 +1,192 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  windows:
+    name: Windows ${{ matrix.arch }}
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            target: x86_64-pc-windows-msvc
+            test: true
+          - arch: arm64
+            target: aarch64-pc-windows-msvc
+            test: false
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+          key: ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --locked --target ${{ matrix.target }}
+
+      - name: Test
+        if: matrix.test
+        run: cargo test --locked --target ${{ matrix.target }}
+
+      - name: Version lists are valid JSON
+        if: matrix.test
+        shell: pwsh
+        run: |
+          Get-Content catalog.json -Raw | ConvertFrom-Json | Out-Null
+          # Downloads only from the projects' official sites: the list is OFFICIAL_SOURCES in src/catalog.rs.
+          $block = [regex]::Match((Get-Content src/catalog.rs -Raw), 'OFFICIAL_SOURCES: &\[&str\] = &\[([^\]]*)\]').Groups[1].Value
+          $sources = [regex]::Matches($block, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value }
+          if (-not $sources) { throw "OFFICIAL_SOURCES not found in src/catalog.rs" }
+          Get-ChildItem catalog/*.json | ForEach-Object {
+            $f = Get-Content $_.FullName -Raw | ConvertFrom-Json
+            if ($f.service -ne $_.BaseName) { throw "$($_.Name): service must be '$($_.BaseName)'" }
+            $platforms = 'windows-x64','windows-arm64','macos-arm64'
+            foreach ($p in $f.packages) {
+              foreach ($k in 'name','version','downloads') { if (-not $p.$k) { throw "$($_.Name): a package has no $k" } }
+              # A version may be for one system only (the macOS ones come from Nix).
+              if (-not $p.downloads.PSObject.Properties.Name) { throw "$($_.Name) $($p.version): no download" }
+              foreach ($d in $p.downloads.PSObject.Properties) {
+                if ($platforms -notcontains $d.Name) { throw "$($_.Name) $($p.version): unknown platform $($d.Name)" }
+                if (-not ($d.Value.url -like 'https://*') -or -not $d.Value.folder) { throw "$($_.Name) $($p.version) $($d.Name): needs an https url and a folder" }
+                $url = $d.Value.url.ToLower()
+                if (-not ($sources | Where-Object { $url.StartsWith("https://$_/") })) { throw "$($_.Name) $($p.version) $($d.Name): $($d.Value.url) isn't an official download site (OFFICIAL_SOURCES)" }
+              }
+            }
+          }
+
+      - name: Self-test
+        if: matrix.test
+        shell: pwsh
+        run: |
+          cargo build --locked --target ${{ matrix.target }}
+          $w = Join-Path $env:RUNNER_TEMP 'selftest'
+          $p = Start-Process -FilePath "target/${{ matrix.target }}/debug/localwi.exe" -ArgumentList @('--selftest', $w, '--services', 'nginx,php,mysql,redis,memcached,mailpit', '--web-ports', '8080,8443') -Wait -PassThru -NoNewWindow
+          Get-Content (Join-Path $w 'selftest-report.txt')
+          if ($p.ExitCode -ne 0) { throw "self-test: $($p.ExitCode) check(s) failed" }
+
+      - name: Keep the self-test's report and logs
+        if: always() && matrix.test
+        uses: actions/upload-artifact@v7
+        with:
+          name: selftest-windows-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/selftest/selftest-report.txt
+            ${{ runner.temp }}/selftest/usr/logs/
+            ${{ runner.temp }}/selftest/usr/nginx/logs/
+          if-no-files-found: ignore
+
+  macos:
+    name: macOS arm64
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+
+      - name: Format
+        run: |
+          cargo fmt --check
+          cargo fmt --check --manifest-path tools/render-icons/Cargo.toml
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      - name: Version lists match nixpkgs
+        run: |
+          python3 - <<'EOF'
+          import glob, json, re, subprocess, sys
+          bad = 0
+          for f in sorted(glob.glob("catalog/*.json")):
+              for p in json.load(open(f))["packages"]:
+                  d = p.get("downloads", {}).get("macos-arm64")
+                  if not d or "nix" not in d:
+                      continue
+                  rev = re.fullmatch(r"https://github.com/NixOS/nixpkgs/archive/([0-9a-f]{40})\.tar\.gz", d["url"]).group(1)
+                  ref = f"github:NixOS/nixpkgs/{rev}#legacyPackages.aarch64-darwin.{d['nix']}.version"
+                  got = subprocess.run(["nix", "eval", "--raw", ref], capture_output=True, text=True).stdout.strip()
+                  ok = got == p["version"]
+                  bad += not ok
+                  print(("ok  " if ok else "BAD ") + f"{f} {p['name']} {p['version']} -> {d['nix']} {got}")
+          sys.exit(bad)
+          EOF
+
+      - name: Make Localwi.app
+        run: |
+          version=$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f2)
+          packaging/macos/bundle.sh target/release/localwi "$version" dist
+
+      - name: First screen
+        run: |
+          mkdir -p shots
+          perl -e 'alarm 120; exec @ARGV' dist/Localwi.app/Contents/MacOS/localwi --screenshot "$PWD/shots/macos-first-run.png"
+          test -s shots/macos-first-run.png
+          ls -d "$HOME/Library/Application Support/Localwi" || true
+
+      - name: Self-test
+        run: |
+          set +e
+          home="$RUNNER_TEMP/Application Support"
+          target/release/localwi --selftest "$home/selftest"
+          a=$?
+          target/release/localwi --selftest "$home/selftest-mysql" --services mysql --prefer mysql=MySQL
+          b=$?
+          cat "$home/selftest/selftest-report.txt" "$home/selftest-mysql/selftest-report.txt"
+          exit $((a + b))
+
+      - name: Keep the app, the screen and the self-test's report and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: localwi-macos-arm64
+          path: |
+            app/dist/*.zip
+            app/shots/
+            ${{ runner.temp }}/Application Support/selftest/selftest-report.txt
+            ${{ runner.temp }}/Application Support/selftest/usr/logs/
+            ${{ runner.temp }}/selftest/usr/nginx/logs/
+            ${{ runner.temp }}/selftest-mysql/selftest-report.txt
+            ${{ runner.temp }}/selftest-mysql/usr/logs/
+          if-no-files-found: ignore

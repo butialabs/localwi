@@ -1,0 +1,12 @@
+{
+  "service": "rustfs",
+  "packages": [
+    {
+      "name": "RustFS", "version": "1.0.6",
+      "downloads": {
+        "windows-x64": {"url": "https://github.com/rustfs/rustfs/releases/download/1.0.6/rustfs-windows-x86_64-v1.0.6.zip", "folder": "rustfs-1.0.6"},
+        "macos-arm64": {"url": "https://github.com/rustfs/rustfs/releases/download/1.0.6/rustfs-macos-aarch64-v1.0.6.zip", "folder": "rustfs-1.0.6"}
+      }
+    }
+  ]
+}
