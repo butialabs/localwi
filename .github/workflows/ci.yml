@@ -156,7 +156,7 @@ jobs:
       - name: Make Localwi.app
         run: |
           version=$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f2)
-          packaging/macos/bundle.sh target/release/localwi "$version" dist
+          bash packaging/macos/bundle.sh target/release/localwi "$version" dist
 
       - name: First screen
         run: |
