@@ -513,7 +513,7 @@
     "Optional": "Opcional",
     "Optional words: pwd=FOLDER (where it runs), env_file=FILE, NAME=value (variables). Relative paths start at the install folder.": "Palavras opcionais: pwd=PASTA (onde roda), env_file=ARQUIVO, NOME=valor (variáveis). Caminhos relativos partem da pasta de instalação.",
     "Optional: https://github.com/org/repo.git": "Opcional: https://github.com/org/repo.git",
-    "Other addresses, e.g. www.myapp.test api.myapp.test": "Outros endereços, ex.: www.myapp.test api.myapp.test",
+    "Other addresses, e.g. www.myapp.test, or api for api.myapp.test": "Outros endereços, ex.: www.myapp.test, ou api para api.myapp.test",
     "Output": "Saída",
     "Overview": "Visão geral",
     "PHP isn't installed: Composer runs with Localwi's PHP.": "O PHP não está instalado: o Composer roda com o PHP do Localwi.",

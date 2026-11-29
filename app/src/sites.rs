@@ -489,8 +489,17 @@ impl Site {
         !self.host.trim().is_empty()
     }
 
+    /// A name without a dot is a subdomain of the address: "tenant1" -> "tenant1.myapp.test".
     pub fn alias_list(&self) -> Vec<String> {
-        self.aliases.split(|c: char| c == ',' || c.is_whitespace()).map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect()
+        let host = self.host.trim().to_lowercase();
+        let mut out: Vec<String> = Vec::new();
+        for a in self.aliases.split(|c: char| c == ',' || c.is_whitespace()).map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()) {
+            let a = if !a.contains('.') && !a.contains('*') && a != "localhost" && !host.is_empty() { format!("{a}.{host}") } else { a };
+            if !out.contains(&a) {
+                out.push(a);
+            }
+        }
+        out
     }
 
     pub fn http_port(&self, settings: &Settings) -> u16 {
@@ -533,9 +542,26 @@ impl Site {
         !self.cert.trim().is_empty() && !self.key.trim().is_empty()
     }
 
+    /// The address and aliases, each with its one-level wildcard (Nginx answers *.address too).
     pub fn cert_names(&self) -> Vec<String> {
-        let mut v = vec![self.host.trim().to_lowercase()];
-        v.extend(self.alias_list());
+        let host = self.host.trim().to_lowercase();
+        let mut v = Vec::new();
+        let mut add = |n: String| {
+            if !n.is_empty() && !v.contains(&n) {
+                v.push(n);
+            }
+        };
+        if !host.is_empty() {
+            add(host.clone());
+            add(format!("*.{host}"));
+        }
+        for a in self.alias_list() {
+            let wild = (!a.contains('*') && a != "localhost").then(|| format!("*.{a}"));
+            add(a);
+            if let Some(w) = wild {
+                add(w);
+            }
+        }
         v
     }
 
@@ -628,6 +654,15 @@ impl Site {
                 return Err(crate::trf!("\"{name}\" already exists.", name = self.name));
             }
             if self.has_address() && o.host.eq_ignore_ascii_case(self.host.trim()) {
+                return Err(crate::trf!("The address {host} is already used by \"{name}\".", host = self.host, name = o.name));
+            }
+            let theirs: Vec<String> = std::iter::once(o.host.trim().to_lowercase()).chain(o.alias_list()).collect();
+            for a in self.alias_list() {
+                if theirs.contains(&a) {
+                    return Err(crate::trf!("The address {host} is already used by \"{name}\".", host = a, name = o.name));
+                }
+            }
+            if self.has_address() && o.alias_list().contains(&self.host.trim().to_lowercase()) {
                 return Err(crate::trf!("The address {host} is already used by \"{name}\".", host = self.host, name = o.name));
             }
         }
@@ -1399,6 +1434,100 @@ mod manual_tests {
         assert!(template(&s, &settings).contains("proxy_set_header Host localhost;"));
         // No compose: nothing to run.
         assert!(s.run_list().is_empty());
+    }
+
+    #[test]
+    fn short_aliases_are_subdomains_and_certs_cover_wildcards() {
+        let settings = crate::settings::Settings::from_ini(std::path::PathBuf::from(r"C:\l"), &Default::default());
+        let mut s = Site::new_default(&settings);
+        s.name = "acme".into();
+        s.host = "acme.test".into();
+        s.aliases = "tenant1, www.acme.test *.eu.test localhost tenant1.acme.test".into();
+        assert_eq!(s.alias_list(), ["tenant1.acme.test", "www.acme.test", "*.eu.test", "localhost"]);
+        assert_eq!(
+            s.cert_names(),
+            ["acme.test", "*.acme.test", "tenant1.acme.test", "*.tenant1.acme.test", "www.acme.test", "*.www.acme.test", "*.eu.test", "localhost"]
+        );
+        let conf = template(&s, &settings);
+        assert!(conf.contains("server_name acme.test *.acme.test tenant1.acme.test www.acme.test *.eu.test localhost;"), "{conf}");
+        let lines = hosts_lines(std::slice::from_ref(&s));
+        assert!(lines.contains(&hosts_line("tenant1.acme.test")));
+        assert!(!lines.iter().any(|l| l.contains('*')));
+        // No address: short names stay as typed.
+        s.host.clear();
+        s.aliases = "api".into();
+        assert_eq!(s.alias_list(), ["api"]);
+    }
+
+    /// Windows only: on macOS Xdebug's link lives in the app data folder, outside the test's.
+    #[cfg(windows)]
+    #[test]
+    fn xdebug_requests_go_to_their_own_php_only_when_on() {
+        let root = std::env::temp_dir().join(format!("localwi-xdbg-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let php = root.join("bin").join("php").join("php-8.4.1");
+        fs::create_dir_all(php.join("ext")).unwrap();
+        for f in ["php-cgi.exe", "php.exe"] {
+            fs::write(php.join(f), "").unwrap();
+        }
+        let mut settings = crate::settings::Settings::from_ini(root.clone(), &Default::default());
+        settings.services.get_mut(&ServiceKind::Php).unwrap().version = "php-8.4.1".into();
+        let mut s = Site::new_default(&settings);
+        s.name = "shop".into();
+        s.host = "shop.test".into();
+        s.root = root.display().to_string();
+        let sites = [s];
+        let prefix = root.join("nginx");
+        let conf = |settings: &Settings| {
+            write_nginx_at(&prefix, settings, &sites).unwrap();
+            (fs::read_to_string(prefix.join("conf").join("nginx.conf")).unwrap(), fs::read_to_string(prefix.join("sites").join("shop.test.conf")).unwrap())
+        };
+        services::assign_php_ports(&mut settings, &Default::default(), &[]);
+        let (off_main, off_site) = conf(&settings);
+        assert!(!off_main.contains("localwi_xdebug") && off_site.contains("fastcgi_pass php_upstream;"), "{off_site}");
+
+        // On, but no Xdebug for the version yet: nothing changes.
+        settings.xdebug = true;
+        services::assign_php_ports(&mut settings, &Default::default(), &[]);
+        let port = settings.php_ports[&services::xdebug_key("")];
+        assert!(!settings.services.values().any(|sv| sv.port == port));
+        assert_eq!(conf(&settings), (off_main.clone(), off_site.clone()));
+
+        fs::write(php.join("ext").join("php_xdebug.dll"), "").unwrap();
+        let (main, site) = conf(&settings);
+        assert!(main.contains("$arg_XDEBUG_TRIGGER\" $localwi_xdebug {"), "{main}");
+        assert!(main.contains(&format!("upstream php_upstream_xdebug {{\n        server 127.0.0.1:{port};")), "{main}");
+        assert!(main.contains("map $localwi_xdebug $pass_php_upstream {\n        1       php_upstream_xdebug;\n        default php_upstream;"), "{main}");
+        assert!(site.contains("fastcgi_pass $pass_php_upstream;"), "{site}");
+        assert!(main.contains("fastcgi_pass $pass_php_upstream;"), "the localhost fallback too");
+        // php-debug: Xdebug loaded and triggered.
+        settings.services.get_mut(&ServiceKind::Php).unwrap().path_version = crate::shims::ACTIVE.into();
+        let shims = crate::shims::wanted(&settings);
+        let dbg = &shims.iter().find(|(c, _)| c == "php-debug").unwrap().1;
+        assert!(dbg.contains("XDEBUG_TRIGGER=1") && dbg.contains("php_xdebug.dll") && dbg.contains("xdebug.start_with_request=trigger"), "{dbg}");
+
+        settings.xdebug = false;
+        assert_eq!(conf(&settings), (off_main, off_site));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_alias_cannot_take_another_projects_address() {
+        let dir = std::env::temp_dir();
+        let settings = crate::settings::Settings::from_ini(dir.clone(), &Default::default());
+        let mk = |name: &str, host: &str, aliases: &str| Site {
+            name: name.into(),
+            host: host.into(),
+            aliases: aliases.into(),
+            root: dir.display().to_string(),
+            ..Site::new_default(&settings)
+        };
+        let others = [mk("acme", "acme.test", "admin")];
+        assert!(mk("shop", "shop.test", "acme.test").validate(&others, None).is_err());
+        assert!(mk("shop", "shop.test", "admin.acme.test").validate(&others, None).is_err());
+        assert!(mk("shop", "admin.acme.test", "").validate(&others, None).is_err());
+        // A subdomain of another project is fine: an exact name wins over its *.acme.test.
+        assert!(mk("accounts", "accounts.acme.test", "").validate(&others, None).is_ok());
     }
 
     #[test]

@@ -2944,12 +2944,18 @@ impl App {
                         ui.end_row();
 
                         ui::form_label(ui, "Aliases");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut ed.site.aliases)
-                                .margin(ui::FIELD_MARGIN)
-                                .desired_width(ui::fit(ui, 440.0))
-                                .hint_text(crate::i18n::tr("Other addresses, e.g. www.myapp.test api.myapp.test")),
-                        );
+                        ui.vertical(|ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut ed.site.aliases)
+                                    .margin(ui::FIELD_MARGIN)
+                                    .desired_width(ui::fit(ui, 440.0))
+                                    .hint_text(crate::i18n::tr("Other addresses, e.g. www.myapp.test, or api for api.myapp.test")),
+                            );
+                            let names = ed.site.alias_list();
+                            if ed.site.aliases.split(|c: char| c == ',' || c.is_whitespace()).any(|a| !a.is_empty() && !a.contains('.') && !a.contains('*')) {
+                                ui.label(ui::small_muted(crate::trf!("Answers on: {names}", names = names.join(", "))));
+                            }
+                        });
                         ui.end_row();
 
                         ui::form_label(ui, "Folder");

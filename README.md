@@ -46,11 +46,11 @@ You can install it on a flash drive, in your Dropbox, or on Google Drive, you ch
 
 - A folder, an address with aliases, a type (Static, PHP, Node/NPM, Docker container, or a proxy
   to any IP and port) and a server template (WordPress, Laravel, Symfony, CodeIgniter, Yii2,
-  Drupal...). Edit the rewrite rules or write the whole server block yourself.
+  Drupal...). Edit the rewrite rules or write the whole server block yourself. Every subdomain
+  (`api.myapp.test`) reaches the project; an alias without a dot, such as `tenant1`, becomes
+  `tenant1.myapp.test`.
 - Each PHP project can use any installed PHP version; several run side by side. Every config
   change is tested with `nginx -t` on a copy first, so a broken config is never applied.
-- HTTPS from a local certificate authority, with a per-project certificate renewed when its
-  addresses change. Optional http to https redirect.
 - Xdebug per PHP version, in a second php-cgi that only requests with a trigger reach (browser
   extension, `?XDEBUG_TRIGGER=1`), so other requests stay fast. `php-debug` runs a command with
   it; the PHP page copies a VS Code `launch.json` (port 9003).
