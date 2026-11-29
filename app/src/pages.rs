@@ -1260,6 +1260,11 @@ impl App {
             self.connection_card(ui, kind);
         }
 
+        if kind == ServiceKind::Php {
+            ui.add_space(ui::S4);
+            self.xdebug_card(ui);
+        }
+
         ui.add_space(ui::S6);
         let mut tab = self.svc_tab;
         ui::tab_bar(ui, &mut tab, &[(SvcTab::Versions, "Versions"), (SvcTab::Config, "Config file"), (SvcTab::Logs, "Logs")]);

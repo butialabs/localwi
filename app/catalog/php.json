@@ -4,49 +4,49 @@
     {
       "name": "PHP", "version": "8.4.12",
       "downloads": {
-        "windows-x64": {"url": "https://windows.php.net/downloads/releases/archives/php-8.4.12-nts-Win32-vs17-x64.zip", "folder": "php-8.4.12-nts-Win32-vs17-x64"}
+        "windows-x64": {"url": "https://windows.php.net/downloads/releases/archives/php-8.4.12-nts-Win32-vs17-x64.zip", "folder": "php-8.4.12-nts-Win32-vs17-x64", "xdebug": "https://downloads.php.net/~windows/pecl/releases/xdebug/3.5.3/php_xdebug-3.5.3-8.4-nts-vs17-x64.zip"}
       }
     },
     {
       "name": "PHP", "version": "8.3.14",
       "downloads": {
-        "windows-x64": {"url": "https://windows.php.net/downloads/releases/archives/php-8.3.14-nts-Win32-vs16-x64.zip", "folder": "php-8.3.14-nts-Win32-vs16-x64"}
+        "windows-x64": {"url": "https://windows.php.net/downloads/releases/archives/php-8.3.14-nts-Win32-vs16-x64.zip", "folder": "php-8.3.14-nts-Win32-vs16-x64", "xdebug": "https://downloads.php.net/~windows/pecl/releases/xdebug/3.5.3/php_xdebug-3.5.3-8.3-nts-vs16-x64.zip"}
       }
     },
     {
       "name": "PHP", "version": "8.2.26",
       "downloads": {
-        "windows-x64": {"url": "https://windows.php.net/downloads/releases/archives/php-8.2.26-nts-Win32-vs16-x64.zip", "folder": "php-8.2.26-nts-Win32-vs16-x64"}
+        "windows-x64": {"url": "https://windows.php.net/downloads/releases/archives/php-8.2.26-nts-Win32-vs16-x64.zip", "folder": "php-8.2.26-nts-Win32-vs16-x64", "xdebug": "https://downloads.php.net/~windows/pecl/releases/xdebug/3.5.3/php_xdebug-3.5.3-8.2-nts-vs16-x64.zip"}
       }
     },
     {
       "name": "PHP", "version": "8.1.31",
       "downloads": {
-        "windows-x64": {"url": "https://windows.php.net/downloads/releases/archives/php-8.1.31-nts-Win32-vs16-x64.zip", "folder": "php-8.1.31-nts-Win32-vs16-x64"}
+        "windows-x64": {"url": "https://windows.php.net/downloads/releases/archives/php-8.1.31-nts-Win32-vs16-x64.zip", "folder": "php-8.1.31-nts-Win32-vs16-x64", "xdebug": "https://downloads.php.net/~windows/pecl/releases/xdebug/3.5.3/php_xdebug-3.5.3-8.1-nts-vs16-x64.zip"}
       }
     },
     {
       "name": "PHP", "version": "8.5.12",
       "downloads": {
-        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/f68407657ad294471eb4b2e65d193df26edf729f.tar.gz", "nix": "php85", "folder": "php-8.5.12"}
+        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/f68407657ad294471eb4b2e65d193df26edf729f.tar.gz", "nix": "php85", "folder": "php-8.5.12", "xdebug": "php85Extensions.xdebug"}
       }
     },
     {
       "name": "PHP", "version": "8.4.27",
       "downloads": {
-        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/f68407657ad294471eb4b2e65d193df26edf729f.tar.gz", "nix": "php84", "folder": "php-8.4.27"}
+        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/f68407657ad294471eb4b2e65d193df26edf729f.tar.gz", "nix": "php84", "folder": "php-8.4.27", "xdebug": "php84Extensions.xdebug"}
       }
     },
     {
       "name": "PHP", "version": "8.3.36",
       "downloads": {
-        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/f68407657ad294471eb4b2e65d193df26edf729f.tar.gz", "nix": "php83", "folder": "php-8.3.36"}
+        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/f68407657ad294471eb4b2e65d193df26edf729f.tar.gz", "nix": "php83", "folder": "php-8.3.36", "xdebug": "php83Extensions.xdebug"}
       }
     },
     {
       "name": "PHP", "version": "8.2.35",
       "downloads": {
-        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/f68407657ad294471eb4b2e65d193df26edf729f.tar.gz", "nix": "php82", "folder": "php-8.2.35"}
+        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/f68407657ad294471eb4b2e65d193df26edf729f.tar.gz", "nix": "php82", "folder": "php-8.2.35", "xdebug": "php82Extensions.xdebug"}
       }
     }
   ]

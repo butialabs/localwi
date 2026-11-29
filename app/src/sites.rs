@@ -752,7 +752,7 @@ fn service_listen_lines(settings: &Settings) -> String {
     s
 }
 
-/// `upstream`: php_upstream (the active PHP version). `error_log`: the project's PHP log, set
+/// `upstream`: php_upstream (the active PHP version), or the `$pass_` variable of the Xdebug map. `error_log`: the project's PHP log, set
 /// through PHP_VALUE.
 fn php_location(upstream: &str, error_log: Option<&str>) -> String {
     // An idle FastCGI connection would hold a php-cgi worker for one Nginx worker.
@@ -806,6 +806,39 @@ fn proxy_block_host(path: &str, url: &str, host: &str) -> String {
         proxy_read_timeout 600s;
     }}\n\n"
     )
+}
+
+/// With Xdebug requests on: a trigger (cookie or query XDEBUG_SESSION, XDEBUG_SESSION_START,
+/// XDEBUG_TRIGGER) sends a request to the version's Xdebug php-cgi; others keep the usual pool.
+pub fn xdebug_maps(settings: &Settings, sites: &[Site]) -> String {
+    let mut pools: Vec<(String, u16)> = Vec::new();
+    if let Some(p) = services::xdebug_port(settings, None) {
+        pools.push(("php_upstream".into(), p));
+    }
+    for f in services::php_extra_versions(settings, sites) {
+        if settings.php_ports.contains_key(&f) {
+            if let Some(p) = services::xdebug_port(settings, Some(&f)) {
+                pools.push((services::php_upstream_name(&f), p));
+            }
+        }
+    }
+    if pools.is_empty() {
+        return String::new();
+    }
+    let mut s = String::from(
+        "    # Xdebug: requests with a trigger go to the php-cgi that has Xdebug loaded.
+    map \"$cookie_XDEBUG_SESSION$cookie_XDEBUG_TRIGGER$arg_XDEBUG_SESSION$arg_XDEBUG_SESSION_START$arg_XDEBUG_TRIGGER\" $localwi_xdebug {
+        \"\"      0;
+        default 1;
+    }
+",
+    );
+    for (up, port) in pools {
+        s += &format!(
+            "    upstream {up}_xdebug {{\n        server 127.0.0.1:{port};\n    }}\n    map $localwi_xdebug $pass_{up} {{\n        1       {up}_xdebug;\n        default {up};\n    }}\n"
+        );
+    }
+    s
 }
 
 /// Case-insensitive; the first spelling wins. Sorted.
@@ -961,7 +994,7 @@ pub fn template(site: &Site, settings: &Settings) -> String {
             }
             if php {
                 let php_log = fwd(&php_log(site).display().to_string());
-                s += &php_location(&services::site_php_upstream(settings, site), Some(&php_log));
+                s += &php_location(&services::site_php_pass(settings, site), Some(&php_log));
             }
             s += "    location ~* \\.(css|gif|ico|jpe?g|js|png|svg|webp|woff2?)$ {\n        expires 7d;\n        access_log off;\n    }\n\n";
         }
@@ -1185,6 +1218,7 @@ pub fn write_nginx_at(prefix: &Path, settings: &Settings, sites: &[Site]) -> Res
             php_more += &format!("    upstream {} {{\n{}    }}\n", services::php_upstream_name(&f), servers(Some(&f)));
         }
     }
+    php_more += &xdebug_maps(settings, sites);
     let docroot = fwd(&settings.document_root.display().to_string());
     let reject = reject_servers(settings, sites);
     let main = format!(
@@ -1250,7 +1284,7 @@ http {{
 ",
         local_only = LOCAL_ONLY,
         listen = indent(&service_listen_lines(settings)),
-        php = indent(&php_location("php_upstream", None)),
+        php = indent(&php_location(&services::default_php_pass(settings), None)),
         sites = fwd(&sites_dir.display().to_string()),
     );
     fs::write(conf_dir.join("nginx.conf"), main).map_err(|e| e.to_string())?;

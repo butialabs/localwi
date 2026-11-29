@@ -89,6 +89,18 @@ pub fn shims_for(settings: &Settings, kind: ServiceKind) -> Vec<(String, String)
         }
         bat += &format!("\"{}\"{args} %*\r\n", exe.display());
         out.push((cmd.to_string(), bat));
+        // php-debug: the same php with Xdebug loaded and triggered (artisan, phpunit, composer).
+        if kind == ServiceKind::Php {
+            if let Some(ext) = services::xdebug_path(settings, &folder) {
+                let d: String = services::xdebug_args(settings, &ext).iter().map(|a| format!(" \"{a}\"")).collect();
+                let mut dbg = String::from("@echo off\r\nsetlocal\r\nset \"XDEBUG_TRIGGER=1\"\r\n");
+                if let Some(dir) = exe.parent() {
+                    dbg += &format!("set \"PHPRC={}\"\r\n", dir.display());
+                }
+                dbg += &format!("\"{}\"{d} %*\r\n", exe.display());
+                out.push(("php-debug".to_string(), dbg));
+            }
+        }
     }
     out
 }
@@ -119,8 +131,16 @@ fn sh_shims_for(settings: &Settings, kind: ServiceKind) -> Vec<(String, String)>
             }
             _ => {}
         }
+        // php-debug: the same php with Xdebug loaded and triggered (artisan, phpunit, composer).
+        let debug = (kind == ServiceKind::Php).then(|| services::xdebug_path(settings, &folder)).flatten().map(|ext| {
+            let d: String = services::xdebug_args(settings, &ext).iter().map(|a| format!(" {}", sh_quote(a))).collect();
+            format!("{text}XDEBUG_TRIGGER=1; export XDEBUG_TRIGGER\nexec {}{d} \"$@\"\n", sh_quote(&exe.display().to_string()))
+        });
         text += &format!("exec {}{args} \"$@\"\n", sh_quote(&exe.display().to_string()));
         out.push((cmd.to_string(), text));
+        if let Some(dbg) = debug {
+            out.push(("php-debug".to_string(), dbg));
+        }
     }
     out
 }

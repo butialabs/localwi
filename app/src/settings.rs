@@ -37,6 +37,10 @@ pub struct Settings {
     pub update_check: bool,
     /// SSL projects without their own certificate get one from the local CA.
     pub auto_ssl: bool,
+    /// Requests with an Xdebug trigger go to a second php-cgi with Xdebug loaded.
+    pub xdebug: bool,
+    /// Where the IDE listens for Xdebug (xdebug.client_port).
+    pub xdebug_client_port: u16,
     /// "en"; others come from translation files (see i18n.rs).
     pub language: String,
     /// "auto", "light" or "dark" (see ui.rs).
@@ -179,6 +183,8 @@ impl Settings {
             memcached_binary_only: get_bool(ini, "preferences", "MemcachedBinaryOnly", false),
             update_check: get_bool(ini, "preferences", "UpdateCheck", true),
             auto_ssl: get_bool(ini, "preferences", "AutoSSL", true),
+            xdebug: get_bool(ini, "preferences", "Xdebug", false),
+            xdebug_client_port: get_port(ini, "preferences", "XdebugClientPort", 9003),
             // Not chosen yet: the system's language if available, else English.
             language: get(ini, "preferences", "Language").filter(|v| !v.is_empty()).cloned().unwrap_or_else(crate::i18n::default_language),
             theme: match get(ini, "preferences", "Theme").map(|v| v.to_lowercase()).as_deref() {
@@ -221,6 +227,8 @@ impl Settings {
         s += &format!("MemcachedBinaryOnly={}\r\n", b(self.memcached_binary_only));
         s += &format!("UpdateCheck={}\r\n", b(self.update_check));
         s += &format!("AutoSSL={}\r\n", b(self.auto_ssl));
+        s += &format!("Xdebug={}\r\n", b(self.xdebug));
+        s += &format!("XdebugClientPort={}\r\n", self.xdebug_client_port);
         s += &format!("Language={}\r\n", self.language);
         s += &format!("Theme={}\r\n", self.theme);
         s += &format!("HiddenServices={}\r\n", self.hidden_services.join(","));

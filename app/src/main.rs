@@ -14,6 +14,7 @@ mod pages;
 mod pages_modules;
 mod pages_security;
 mod pages_versions;
+mod pages_xdebug;
 mod platform;
 mod procfile;
 mod recovery;
@@ -285,6 +286,8 @@ struct App {
     trust_job: BgJob<()>,
     /// Same states, for the elevated hosts file update.
     hosts_job: BgJob<()>,
+    xdebug_job: BgJob<String>,
+    xdebug_installing: String,
     /// None while reading.
     docker_ps: docker::Shared,
     docker_read: bool,
@@ -457,6 +460,8 @@ impl App {
             ca_trusted: None,
             trust_job: Default::default(),
             hosts_job: Default::default(),
+            xdebug_job: Default::default(),
+            xdebug_installing: String::new(),
             docker_ps: Default::default(),
             docker_read: false,
             git: git_watch,
@@ -1174,6 +1179,8 @@ impl App {
                 wanted.extend(services::php_worker_ports(&self.settings, Some(f)).into_iter().skip(1).map(|p| (p, f.clone())));
             }
         }
+        let xdebug = self.xdebug_pools();
+        wanted.extend(xdebug.iter().map(|(p, f)| (*p, f.clone())));
         let mut died = Vec::new();
         self.php_workers.retain(|p, (folder, child)| {
             if wanted.get(p) != Some(folder) {
@@ -1200,7 +1207,19 @@ impl App {
             if self.php_workers.contains_key(&p) || self.worker_failed.contains(&p) {
                 continue;
             }
-            match services::start_worker(&self.settings, &f, p) {
+            let started = if xdebug.contains_key(&p) {
+                services::start_php_xdebug(&self.settings, &f, p).inspect(|c| {
+                    self.add_log(crate::trf!(
+                        "PHP {version} with Xdebug started on port {p} (PID {pid})",
+                        version = services::short_version(&f),
+                        p,
+                        pid = c.id()
+                    ))
+                })
+            } else {
+                services::start_worker(&self.settings, &f, p)
+            };
+            match started {
                 Ok(child) => {
                     self.php_workers.insert(p, (f, child));
                 }
@@ -1212,7 +1231,28 @@ impl App {
         }
     }
 
+    fn xdebug_pools(&self) -> HashMap<u16, String> {
+        let mut out = HashMap::new();
+        if !self.settings.xdebug || !self.children.contains_key(&ServiceKind::Php) {
+            return out;
+        }
+        if let (Some(active), Some(p)) = (&self.active_php_folder, services::xdebug_port(&self.settings, None)) {
+            out.insert(p, active.clone());
+        }
+        for f in self.php_extra.keys() {
+            if let Some(p) = services::xdebug_port(&self.settings, Some(f)) {
+                out.insert(p, f.clone());
+            }
+        }
+        out
+    }
+
     fn foreign_php_port(&self) -> Option<u16> {
+        for p in self.xdebug_pools().into_keys() {
+            if !self.php_workers.contains_key(&p) && services::port_open(p) {
+                return Some(p);
+            }
+        }
         let extra = services::php_extra_versions(&self.settings, &self.sites);
         for f in std::iter::once(None).chain(extra.iter().map(|f| Some(f.as_str()))) {
             for (i, p) in services::php_worker_ports(&self.settings, f).into_iter().enumerate() {
@@ -2431,6 +2471,7 @@ impl eframe::App for App {
         self.report_installs();
         self.report_removals();
         self.report_hosts_job();
+        self.report_xdebug_job();
         self.report_git_jobs();
         self.report_tool_jobs();
         self.report_wp_audit();

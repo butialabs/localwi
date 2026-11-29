@@ -494,6 +494,13 @@ pub fn nix_ref(url: &str, attr: &str) -> Option<String> {
     nix_attr_ok(attr).then(|| format!("github:NixOS/nixpkgs/{rev}#{attr}^out"))
 }
 
+/// A package inside a set, such as php84Extensions.xdebug: two plain attributes.
+pub fn nix_ext_ref(url: &str, attr: &str) -> Option<String> {
+    let rev = nixpkgs_rev(url)?;
+    let parts: Vec<&str> = attr.split('.').collect();
+    (parts.len() == 2 && parts.iter().all(|p| nix_attr_ok(p))).then(|| format!("github:NixOS/nixpkgs/{rev}#{attr}^out"))
+}
+
 /// Build (in practice, download from cache.nixos.org) and link at `link`, the version folder
 /// under bin/<service>/; the link keeps the package from garbage collection. `log` gets nix's output.
 pub fn nix_build(flake_ref: &str, link: &Path, log: &Path) -> Result<(), String> {

@@ -164,6 +164,20 @@ fn steps(rep: &mut Report, settings: &mut Settings, wanted: &[ServiceKind], pref
         }
     }
 
+    // Xdebug for the PHP installed, loaded the way the Xdebug php-cgi and php-debug load it.
+    if installed.contains(&ServiceKind::Php) {
+        let folder = services::current_version(settings, ServiceKind::Php).unwrap_or_default();
+        let src = all.iter().find(|p| p.service == ServiceKind::Php.def().key && p.folder == folder).and_then(|p| p.xdebug.clone().map(|x| (x, p.nix)));
+        match src {
+            Some((src, nix)) => {
+                if rep.check("install Xdebug", catalog::install_xdebug_blocking(settings, &folder, &src, nix)) {
+                    rep.check("php loads Xdebug", php_has_xdebug(settings, &folder));
+                }
+            }
+            None => rep.note(&format!("no Xdebug listed for {folder}")),
+        }
+    }
+
     // 2. A PHP project with HTTPS from the local CA.
     let has = |k: ServiceKind| installed.contains(&k);
     let mut site_list: Vec<Site> = Vec::new();
@@ -465,6 +479,20 @@ fn talk(port: u16, send: &[u8], want: &str) -> Result<String, String> {
 }
 
 /// A PHP page connecting with mysqli to "localhost" (socket on macOS, TCP on Windows).
+/// `php -d zend_extension=... -m` lists Xdebug.
+fn php_has_xdebug(settings: &Settings, folder: &str) -> Result<String, String> {
+    let ext = services::xdebug_path(settings, folder).ok_or("not found after installing")?;
+    let dir = services::php_dir(settings, folder).ok_or("PHP not found")?;
+    let out =
+        Command::new(dir.join(crate::platform::exe_name("php"))).args(services::xdebug_args(settings, &ext)).arg("-m").output().map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    if text.lines().any(|l| l.trim() == "Xdebug") {
+        Ok(ext.display().to_string())
+    } else {
+        Err(text.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("no output").to_string())
+    }
+}
+
 fn php_mysql(settings: &Settings) -> Result<String, String> {
     let root = settings.document_root.join("selftest");
     let pw = services::db_password_for(settings, ServiceKind::MySql).unwrap_or_default();

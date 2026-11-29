@@ -51,6 +51,11 @@ You can install it on a flash drive, in your Dropbox, or on Google Drive, you ch
   change is tested with `nginx -t` on a copy first, so a broken config is never applied.
 - HTTPS from a local certificate authority, with a per-project certificate renewed when its
   addresses change. Optional http to https redirect.
+- Xdebug per PHP version, in a second php-cgi that only requests with a trigger reach (browser
+  extension, `?XDEBUG_TRIGGER=1`), so other requests stay fast. `php-debug` runs a command with
+  it; the PHP page copies a VS Code `launch.json` (port 9003).
+- HTTPS from a local certificate authority, with a per-project certificate (covering
+  `*.address` too) renewed when its addresses change. Optional http to https redirect.
 
 ### Docker, Git and sharing
 - Docker: a running container's published port gets the project's address and HTTPS. The

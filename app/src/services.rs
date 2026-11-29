@@ -201,6 +201,9 @@ pub fn assign_php_ports(settings: &mut Settings, folders: &std::collections::BTr
             keys.extend((1..4).map(|i| format!("{f}:worker{i}")));
         }
     }
+    if settings.xdebug {
+        keys.extend(std::iter::once("").chain(folders.iter().map(String::as_str)).map(xdebug_key));
+    }
     for f in keys {
         let conflicts = |p: u16| reserved.contains(&p) || p == MAILPIT_WEB_PORT || settings.services.values().any(|s| [s.port, s.ssl_port].contains(&p));
         if settings.php_ports.get(&f).is_some_and(|p| !conflicts(*p) && !settings.php_ports.iter().any(|(other, q)| other != &f && q == p)) {
@@ -853,6 +856,109 @@ pub fn start_worker(settings: &Settings, folder: &str, port: u16) -> Result<Mana
     cmd.current_dir(&exe_dir);
     php_args(&mut cmd, &exe_dir, port);
     spawn_logged(cmd, &php_extra_log(&format!("{folder}-{port}")), "PHP worker", ServiceKind::Php)
+}
+
+// ---------------------------------------------------------------- Xdebug
+
+/// php_ports key of a version's Xdebug php-cgi ("" is the active version).
+pub fn xdebug_key(folder: &str) -> String {
+    format!("{folder}:xdebug")
+}
+
+/// Where a version's Xdebug goes: its ext folder on Windows; on macOS the link to the Nix build
+/// in usr/conf/php/<folder>/xdebug (Nix packages are read-only).
+pub fn xdebug_install_dir(settings: &Settings, folder: &str) -> Option<PathBuf> {
+    if folder.is_empty() || folder.contains(['/', '\\']) || folder.contains("..") {
+        return None;
+    }
+    if cfg!(windows) {
+        return php_dir(settings, folder).map(|d| d.join("ext"));
+    }
+    let vd = settings.root.join("bin").join(ServiceKind::Php.def().key).join(folder);
+    vd.is_dir().then(|| own_conf_dir(ServiceKind::Php, &vd).join("xdebug"))
+}
+
+/// The installed Xdebug of a PHP version folder.
+pub fn xdebug_path(settings: &Settings, folder: &str) -> Option<PathBuf> {
+    let dir = xdebug_install_dir(settings, folder)?;
+    if cfg!(windows) {
+        let p = dir.join("php_xdebug.dll");
+        p.is_file().then_some(p)
+    } else {
+        find_exe(&dir, "xdebug.so", 6)
+    }
+}
+
+/// The version folder `folder` stands for (None: the active one).
+fn php_folder(settings: &Settings, folder: Option<&str>) -> Option<String> {
+    match folder {
+        Some(f) => Some(f.to_string()),
+        None => current_version(settings, ServiceKind::Php),
+    }
+}
+
+/// The port of the Xdebug php-cgi for a version (None: the active one), when Xdebug requests
+/// are on, that version has Xdebug and a port was assigned.
+pub fn xdebug_port(settings: &Settings, folder: Option<&str>) -> Option<u16> {
+    if !settings.xdebug {
+        return None;
+    }
+    xdebug_path(settings, &php_folder(settings, folder)?)?;
+    settings.php_ports.get(&xdebug_key(folder.unwrap_or(""))).copied()
+}
+
+/// php `-d` options that load Xdebug for step debugging. It connects to the IDE only when the
+/// request (or command) has a trigger: XDEBUG_SESSION / XDEBUG_TRIGGER.
+pub fn xdebug_args(settings: &Settings, ext: &Path) -> Vec<String> {
+    [
+        format!("zend_extension={}", ext.display()),
+        "xdebug.mode=debug".into(),
+        "xdebug.start_with_request=trigger".into(),
+        "xdebug.client_host=127.0.0.1".into(),
+        format!("xdebug.client_port={}", settings.xdebug_client_port),
+    ]
+    .into_iter()
+    .flat_map(|d| ["-d".to_string(), d])
+    .collect()
+}
+
+/// What a project's PHP location passes to: the variable Nginx's map sets (Xdebug pool or the
+/// usual one) when its version has an Xdebug pool, else the upstream itself.
+pub fn site_php_pass(settings: &Settings, site: &sites::Site) -> String {
+    let up = site_php_upstream(settings, site);
+    let folder = site_php_extra(settings, site).filter(|f| settings.php_ports.contains_key(f));
+    if xdebug_port(settings, folder.as_deref()).is_some() {
+        format!("$pass_{up}")
+    } else {
+        up
+    }
+}
+
+/// The active version's location in nginx.conf (http://localhost).
+pub fn default_php_pass(settings: &Settings) -> String {
+    if xdebug_port(settings, None).is_some() {
+        "$pass_php_upstream".into()
+    } else {
+        "php_upstream".into()
+    }
+}
+
+/// One php-cgi with Xdebug loaded, for requests with a trigger.
+pub fn start_php_xdebug(settings: &Settings, folder: &str, port: u16) -> Result<ManagedChild, String> {
+    if port_open(port) {
+        return Err(format!("PHP Xdebug port {port} is already in use."));
+    }
+    let exe_dir = php_dir(settings, folder).ok_or("PHP version not installed")?;
+    let ext = xdebug_path(settings, folder).ok_or_else(|| format!("Xdebug isn't installed for PHP {}", short_version(folder)))?;
+    let mut cmd = Command::new(exe_dir.join(ServiceKind::Php.def().exe));
+    cmd.current_dir(&exe_dir);
+    php_args(&mut cmd, &exe_dir, port);
+    cmd.args(xdebug_args(settings, &ext));
+    // A debug session holds its worker; one is enough and keeps memory low.
+    if cfg!(unix) {
+        cmd.env("PHP_FCGI_CHILDREN", "1");
+    }
+    spawn_logged(cmd, &php_extra_log(&format!("{folder}-xdebug")), &format!("PHP {} Xdebug", short_version(folder)), ServiceKind::Php)
 }
 
 /// `text` with Localwi's development settings, except in [PATH=]/[HOST=] sections.

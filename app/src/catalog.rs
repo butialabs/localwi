@@ -67,6 +67,10 @@ pub struct Download {
     /// A nixpkgs attribute (php84): built with Nix from the revision whose archive is `url`.
     #[serde(default)]
     pub nix: Option<String>,
+    /// PHP: Xdebug for this build. Windows: the official zip with php_xdebug.dll. macOS: a
+    /// nixpkgs attribute (php84Extensions.xdebug) from the same pinned revision.
+    #[serde(default)]
+    pub xdebug: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -97,6 +101,7 @@ pub struct Package {
     pub emulated: bool,
     /// Nix: `url` is the flake reference (github:NixOS/nixpkgs/<rev>#attr^out).
     pub nix: bool,
+    pub xdebug: Option<String>,
 }
 
 impl Package {
@@ -121,6 +126,10 @@ impl Listed {
         let (plat, d) = picked?;
         let folder = d.folder.or(self.folder).unwrap_or_else(|| format!("{service}-{}", self.version));
         // A Nix package needs a pinned nixpkgs and a plain attribute.
+        let xdebug = match &d.nix {
+            Some(_) => d.xdebug.as_deref().and_then(|a| crate::platform::nix_ext_ref(&d.url, a)),
+            None => d.xdebug.clone().filter(|u| official_url(u)),
+        };
         let (url, nix) = match &d.nix {
             Some(attr) => (crate::platform::nix_ref(&d.url, attr)?, true),
             None => (d.url, false),
@@ -135,6 +144,7 @@ impl Listed {
             platform: plat,
             emulated,
             nix,
+            xdebug,
         })
     }
 }
@@ -187,6 +197,7 @@ fn curl() -> Command {
 pub const OFFICIAL_SOURCES: &[&str] = &[
     "nginx.org",
     "windows.php.net",
+    "downloads.php.net/~windows/pecl/releases/xdebug",
     "cdn.mysql.com",
     "archive.mariadb.org",
     "get.enterprisedb.com",
@@ -548,6 +559,63 @@ pub fn install_blocking(pkg: &Package, root: &Path, data_dir: &Path, protect_dat
         let note = prepare(kind, &dest, pkg, data_dir, protect_databases);
         Ok(format!("{}{note}", crate::trf!("{name} {version} installed in {folder}.", name = pkg.name, version = pkg.version, folder = dest.display())))
     })()
+}
+
+// ---------------------------------------------------------------- Xdebug
+
+/// Where Xdebug for an installed PHP version folder comes from: (source, is a Nix reference).
+pub fn xdebug_source(c: &Shared, folder: &str) -> Option<(String, bool)> {
+    let g = c.lock().ok()?;
+    g.packages.iter().find(|p| p.service == ServiceKind::Php.def().key && p.folder == folder).and_then(|p| p.xdebug.clone().map(|x| (x, p.nix)))
+}
+
+/// Xdebug into the version's folder (see services::xdebug_install_dir); php.ini is left alone,
+/// only the Xdebug php-cgi loads it.
+pub fn install_xdebug_blocking(settings: &crate::settings::Settings, folder: &str, source: &str, nix: bool) -> Result<String, String> {
+    let short = services::short_version(folder);
+    let dir = services::xdebug_install_dir(settings, folder).ok_or_else(|| crate::trf!("PHP {short} isn't installed.", short))?;
+    if nix {
+        if crate::platform::nix_exe().is_none() {
+            return Err(crate::i18n::tr("Nix isn't installed. Install it once (see this page), then try again."));
+        }
+        if let Some(p) = dir.parent() {
+            fs::create_dir_all(p).map_err(|e| e.to_string())?;
+        }
+        let _ = fs::remove_file(&dir);
+        let log = crate::settings::app_data_dir().join("logs").join(format!("nix-xdebug-{folder}.log"));
+        if let Some(p) = log.parent() {
+            let _ = fs::create_dir_all(p);
+        }
+        crate::platform::nix_build(source, &dir, &log).map_err(|e| crate::trf!("Nix couldn't install it: {e}", e))?;
+    } else {
+        if !official_url(source) {
+            return Err(crate::trf!("{url} isn't one of the projects' official download sites, so it wasn't installed.", url = source));
+        }
+        let tmp = std::env::temp_dir().join(format!("localwi-xdebug-{folder}.zip"));
+        download(source, &tmp)?;
+        let staging = std::env::temp_dir().join(format!("localwi-xdebug-{folder}"));
+        let _ = fs::remove_dir_all(&staging);
+        fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+        let mut tar = services::system_cmd("tar");
+        tar.arg("-xf").arg(&tmp).arg("-C").arg(&staging);
+        services::hide_window(&mut tar);
+        let out = tar.output().map_err(|e| e.to_string());
+        let _ = fs::remove_file(&tmp);
+        let result = (|| {
+            let out = out?;
+            if !out.status.success() {
+                return Err(crate::trf!("Couldn't unpack: {e}", e = String::from_utf8_lossy(&out.stderr).trim()));
+            }
+            let dll = services::find_exe(&staging, "php_xdebug.dll", 2).ok_or_else(|| crate::i18n::tr("The download has no php_xdebug.dll."))?;
+            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            fs::copy(&dll, dir.join("php_xdebug.dll")).map_err(|e| crate::trf!("Couldn't copy php_xdebug.dll (stop PHP and try again): {e}", e))?;
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(&staging);
+        result?;
+    }
+    services::xdebug_path(settings, folder).ok_or_else(|| crate::trf!("Xdebug for PHP {short} wasn't found after installing.", short))?;
+    Ok(crate::trf!("Xdebug installed for PHP {short}.", short))
 }
 
 // ---------------------------------------------------------------- removing
@@ -1221,6 +1289,11 @@ mod tests {
                     if let Some(attr) = &d.nix {
                         assert_eq!(plat, "macos-arm64", "{key} {}: Nix only on macOS", l.version);
                         assert!(crate::platform::nix_ref(&d.url, attr).is_some(), "{key} {}: bad Nix package {} {attr}", l.version, d.url);
+                    }
+                    if let Some(x) = &d.xdebug {
+                        assert_eq!(key, "php", "only PHP has Xdebug");
+                        let ok = if d.nix.is_some() { crate::platform::nix_ext_ref(&d.url, x).is_some() } else { official_url(x) && x.ends_with(".zip") };
+                        assert!(ok, "{key} {} {plat}: bad Xdebug source {x}", l.version);
                     }
                 }
             }
