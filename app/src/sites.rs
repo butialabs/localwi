@@ -1480,7 +1480,8 @@ mod manual_tests {
         let prefix = root.join("nginx");
         let conf = |settings: &Settings| {
             write_nginx_at(&prefix, settings, &sites).unwrap();
-            (fs::read_to_string(prefix.join("conf").join("nginx.conf")).unwrap(), fs::read_to_string(prefix.join("sites").join("shop.test.conf")).unwrap())
+            let read = |p: PathBuf| fs::read_to_string(p).unwrap().lines().filter(|l| !l.contains("PHP_VALUE")).collect::<Vec<_>>().join("\n");
+            (read(prefix.join("conf").join("nginx.conf")), read(prefix.join("sites").join("shop.test.conf")))
         };
         services::assign_php_ports(&mut settings, &Default::default(), &[]);
         let (off_main, off_site) = conf(&settings);

@@ -2495,6 +2495,7 @@ impl App {
                 (PrefTab::Services, "Services"),
                 (PrefTab::Folders, "Folders"),
                 (PrefTab::Tools, "Tools"),
+                (PrefTab::Ai, "AI (MCP)"),
                 (PrefTab::Updates, "Updates"),
             ],
         );
@@ -2506,6 +2507,10 @@ impl App {
             }
             if tab == PrefTab::Tools {
                 self.tools_card(ui);
+                return;
+            }
+            if tab == PrefTab::Ai {
+                self.mcp_card(ui);
                 return;
             }
             let Some(d) = self.prefs.as_mut() else { return };
@@ -2719,6 +2724,7 @@ impl App {
                 sv.path_version = self.settings.services[k].path_version.clone();
             }
             self.settings = d;
+            self.sync_control();
             if folders_changed {
                 self.reload_localwi_procfile();
             }

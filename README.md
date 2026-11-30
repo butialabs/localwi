@@ -74,6 +74,17 @@ You can install it on a flash drive, in your Dropbox, or on Google Drive, you ch
   OSV.dev with severity and fixing version, and newer releases from Packagist and npm. Updates
   run one package at a time through Composer or npm, with optional commits, push and tests.
 
+### AI (MCP)
+- `localwi --mcp` is an MCP server for Claude Code, Cursor, VS Code, OpenCode (...):
+  Preferences → AI (MCP) copies the setup for each. Assistants read projects, logs, recent
+  requests (status and time) and PHP versions even with Localwi closed.
+- With more access, chosen in the same tab, they start, stop and restart services and
+  projects, apply the Nginx config, turn Xdebug requests on or off, and add projects or change
+  their aliases, PHP version and SSL. Localwi opens in the tray when an action needs it.
+- They never approve a Procfile, run other commands or delete anything; every action shows in
+  Activity. The switch at the top of the tab turns AI tools off entirely, over any client or
+  project configuration: no tools, no control channel, and Localwi is never opened by one.
+
 ### Processes and scheduled tasks
 - Queue workers, watchers and Node apps start and stop with their project, each with its own
   Start/Stop, log and "Start all" setting. A project's `Procfile` runs only after you allow it;

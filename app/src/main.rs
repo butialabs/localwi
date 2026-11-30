@@ -4,13 +4,17 @@ mod acl;
 mod backup;
 mod catalog;
 mod certs;
+mod control;
+mod control_app;
 mod cron;
 mod docker;
 mod git;
 mod i18n;
 mod icons;
+mod mcp;
 mod modules;
 mod pages;
+mod pages_mcp;
 mod pages_modules;
 mod pages_security;
 mod pages_versions;
@@ -100,6 +104,10 @@ fn main() -> eframe::Result<()> {
         std::process::exit(code);
     }
     // CI: install, start, check and stop every service in a scratch folder, no window.
+    // Started by an AI client: MCP on stdio, no window.
+    if args.iter().any(|a| a == "--mcp") {
+        std::process::exit(mcp::run());
+    }
     if let Some(i) = args.iter().position(|a| a == "--selftest") {
         std::process::exit(selftest::run(&args[i + 1..]));
     }
@@ -155,6 +163,7 @@ enum PrefTab {
     Services,
     Folders,
     Tools,
+    Ai,
     Updates,
 }
 
@@ -242,6 +251,7 @@ struct App {
     apps: HashMap<String, Child>,
     scheduler: cron::Scheduler,
     catalog: catalog::Shared,
+    control: Option<control::Channel>,
     installs: catalog::Installs,
     installs_reported: HashSet<String>,
     /// Waiting for the confirmation dialog.
@@ -359,6 +369,7 @@ impl App {
         ui::install(&cc.egui_ctx);
 
         let settings = Settings::load();
+        let mcp_on = settings.mcp_enabled;
         i18n::write_base();
         i18n::set(&settings.language);
         // LOCALWI_LANG=<code>: screenshots in another language, to check a translation.
@@ -424,6 +435,7 @@ impl App {
             apps: HashMap::new(),
             scheduler: cron::start(cc.egui_ctx.clone()),
             catalog: if screenshot.is_some() { catalog::fixed() } else { catalog::start(cc.egui_ctx.clone()) },
+            control: if screenshot.is_some() || !mcp_on { None } else { control::start(cc.egui_ctx.clone()) },
             installs: Arc::new(Mutex::new(HashMap::new())),
             installs_reported: HashSet::new(),
             confirm_remove: None,
@@ -541,6 +553,7 @@ impl App {
                 Ok("config") => app.svc_tab = SvcTab::Config,
                 Ok("logs") => app.svc_tab = SvcTab::Logs,
                 Ok("tools") => app.pref_tab = PrefTab::Tools,
+                Ok("ai") => app.pref_tab = PrefTab::Ai,
                 _ => {}
             }
         }
@@ -834,6 +847,7 @@ impl App {
                         crate::i18n::set(&d.language);
                     }
                     self.settings = d;
+                    self.sync_control();
                     if startup_changed && self.screenshot.is_none() {
                         self.set_run_at_startup(self.settings.run_at_startup);
                     }
@@ -2438,7 +2452,7 @@ impl eframe::App for App {
         if self.first_frame {
             self.first_frame = false;
             if self.screenshot.is_none() {
-                if self.settings.run_minimized {
+                if self.settings.run_minimized || std::env::args().any(|a| a == "--background") {
                     if self.tray.is_some() {
                         tray::hide_window(self.hwnd);
                     } else {
@@ -2472,6 +2486,7 @@ impl eframe::App for App {
         self.report_removals();
         self.report_hosts_job();
         self.report_xdebug_job();
+        self.handle_control();
         self.report_git_jobs();
         self.report_tool_jobs();
         self.report_wp_audit();
@@ -2615,6 +2630,7 @@ impl App {
 
 impl Drop for App {
     fn drop(&mut self) {
+        self.control = None;
         if let Some(shutdown) = self.shutdown.take() {
             let _ = shutdown.worker.join();
         }

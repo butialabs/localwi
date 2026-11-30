@@ -7,6 +7,32 @@ use std::path::{Path, PathBuf};
 
 use crate::services::{ServiceKind, ALL_SERVICES};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum McpAccess {
+    Off,
+    #[default]
+    Read,
+    Control,
+    Projects,
+}
+
+impl McpAccess {
+    pub const ALL: [McpAccess; 4] = [McpAccess::Off, McpAccess::Read, McpAccess::Control, McpAccess::Projects];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            McpAccess::Off => "off",
+            McpAccess::Read => "read",
+            McpAccess::Control => "control",
+            McpAccess::Projects => "projects",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<McpAccess> {
+        McpAccess::ALL.into_iter().find(|a| a.key().eq_ignore_ascii_case(k.trim()))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ServiceSettings {
     pub enabled: bool,
@@ -41,6 +67,9 @@ pub struct Settings {
     pub xdebug: bool,
     /// Where the IDE listens for Xdebug (xdebug.client_port).
     pub xdebug_client_port: u16,
+    /// What AI tools may do when allowed (Read, Control or Projects).
+    pub mcp_access: McpAccess,
+    pub mcp_enabled: bool,
     /// "en"; others come from translation files (see i18n.rs).
     pub language: String,
     /// "auto", "light" or "dark" (see ui.rs).
@@ -144,6 +173,14 @@ fn resolve_in(home: &Path, s: &str) -> PathBuf {
 }
 
 impl Settings {
+    pub fn mcp_level(&self) -> McpAccess {
+        if self.mcp_enabled {
+            self.mcp_access
+        } else {
+            McpAccess::Off
+        }
+    }
+
     pub fn load() -> Settings {
         let ini = fs::read_to_string(settings_file()).ok().map(|t| parse_ini(&t)).unwrap_or_default();
         let root = get(&ini, "preferences", "Root").map(|r| from_home(r)).unwrap_or_else(home_dir);
@@ -185,6 +222,9 @@ impl Settings {
             auto_ssl: get_bool(ini, "preferences", "AutoSSL", true),
             xdebug: get_bool(ini, "preferences", "Xdebug", false),
             xdebug_client_port: get_port(ini, "preferences", "XdebugClientPort", 9003),
+            mcp_access: get(ini, "preferences", "McpAccess").and_then(|v| McpAccess::from_key(v)).filter(|a| *a != McpAccess::Off).unwrap_or_default(),
+            mcp_enabled: get_bool(ini, "preferences", "McpEnabled", true)
+                && get(ini, "preferences", "McpAccess").and_then(|v| McpAccess::from_key(v)) != Some(McpAccess::Off),
             // Not chosen yet: the system's language if available, else English.
             language: get(ini, "preferences", "Language").filter(|v| !v.is_empty()).cloned().unwrap_or_else(crate::i18n::default_language),
             theme: match get(ini, "preferences", "Theme").map(|v| v.to_lowercase()).as_deref() {
@@ -229,6 +269,8 @@ impl Settings {
         s += &format!("AutoSSL={}\r\n", b(self.auto_ssl));
         s += &format!("Xdebug={}\r\n", b(self.xdebug));
         s += &format!("XdebugClientPort={}\r\n", self.xdebug_client_port);
+        s += &format!("McpEnabled={}\r\n", b(self.mcp_enabled));
+        s += &format!("McpAccess={}\r\n", self.mcp_access.key());
         s += &format!("Language={}\r\n", self.language);
         s += &format!("Theme={}\r\n", self.theme);
         s += &format!("HiddenServices={}\r\n", self.hidden_services.join(","));
