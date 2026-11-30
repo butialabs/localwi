@@ -2550,7 +2550,11 @@ impl eframe::App for App {
                 egui::Frame::default()
                     .fill(ui::pal().sidebar)
                     // No frame stroke: the panel's separator is its right border.
-                    .inner_margin(if self.settings.sidebar_collapsed { egui::Margin { left: 8, right: 8, top: 14, bottom: 12 } } else { egui::Margin { left: 12, right: 12, top: 14, bottom: 12 } }),
+                    .inner_margin(if self.settings.sidebar_collapsed {
+                        egui::Margin { left: 8, right: 8, top: 14, bottom: 12 }
+                    } else {
+                        egui::Margin { left: 12, right: 12, top: 14, bottom: 12 }
+                    }),
             )
             .show(ctx, |ui| self.sidebar(ui));
 

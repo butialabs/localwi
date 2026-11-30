@@ -32,14 +32,7 @@ fn nav_row(ui: &mut egui::Ui, selected: bool, label: &str, icon: Option<&str>, d
 }
 
 /// `nav_row` with its own text colour (muted for a service that isn't installed).
-fn nav_row_colored(
-    ui: &mut egui::Ui,
-    selected: bool,
-    label: &str,
-    icon: Option<&str>,
-    dot: Option<Health>,
-    text_color: Option<egui::Color32>,
-) -> bool {
+fn nav_row_colored(ui: &mut egui::Ui, selected: bool, label: &str, icon: Option<&str>, dot: Option<Health>, text_color: Option<egui::Color32>) -> bool {
     let label = &crate::i18n::tr(label);
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, ROW_H), Sense::click());
@@ -53,7 +46,13 @@ fn nav_row_colored(
     let cy = rect.center().y;
     let color = if selected { ui::pal().accent_text } else { text_color.unwrap_or(ui::pal().text) };
     if let Some(ic) = icon {
-        let ic_color = if selected || text_color.is_some() { color } else if hovered { ui::pal().text } else { ui::pal().text_muted };
+        let ic_color = if selected || text_color.is_some() {
+            color
+        } else if hovered {
+            ui::pal().text
+        } else {
+            ui::pal().text_muted
+        };
         p.text(egui::pos2(rect.left() + ICON_CX, cy), Align2::CENTER_CENTER, ic, FontId::proportional(16.0), ic_color);
     }
     let x = rect.left() + TEXT_X;
