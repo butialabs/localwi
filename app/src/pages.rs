@@ -15,6 +15,8 @@ const ROW_H: f32 = 30.0;
 const ICON_CX: f32 = 18.0;
 const TEXT_X: f32 = 36.0;
 const DOT_RX: f32 = 14.0;
+const FLYOUT_TEXT_X: f32 = 12.0;
+const NAV_TEXT_X: &str = "nav_text_x";
 
 fn status_dot(p: &egui::Painter, c: egui::Pos2, h: Health) {
     match h {
@@ -55,7 +57,8 @@ fn nav_row_colored(ui: &mut egui::Ui, selected: bool, label: &str, icon: Option<
         };
         p.text(egui::pos2(rect.left() + ICON_CX, cy), Align2::CENTER_CENTER, ic, FontId::proportional(16.0), ic_color);
     }
-    let x = rect.left() + TEXT_X;
+    let text_x = ui.data(|d| d.get_temp::<f32>(egui::Id::new(NAV_TEXT_X))).unwrap_or(TEXT_X);
+    let x = rect.left() + text_x;
     let right_limit = rect.right() - if dot.is_some() { DOT_RX + 10.0 } else { 8.0 };
     let family = if selected { ui::semibold() } else { egui::FontFamily::Proportional };
     let clip = egui::Rect::from_min_max(egui::pos2(x, rect.top()), egui::pos2(right_limit, rect.bottom()));
@@ -818,12 +821,15 @@ impl App {
                 egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(6)).show(ui, |ui| {
                     ui.set_width(210.0);
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.add_space(ui::S1);
-                    ui.horizontal(|ui| {
-                        ui.add_space(TEXT_X);
-                        ui.label(RichText::new(crate::i18n::tr(key).to_uppercase()).size(11.5).family(ui::semibold()).color(ui::pal().text_muted));
-                    });
-                    ui.add_space(ui::S1);
+                    let (hr, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::hover());
+                    ui.painter().text(
+                        egui::pos2(hr.left() + FLYOUT_TEXT_X, hr.center().y),
+                        Align2::LEFT_CENTER,
+                        crate::i18n::tr(key).to_uppercase(),
+                        FontId::new(11.5, ui::semibold()),
+                        ui::pal().text_muted,
+                    );
+                    ui.data_mut(|d| d.insert_temp(egui::Id::new(NAV_TEXT_X), FLYOUT_TEXT_X));
                     clicked = match key {
                         "Modules" => self.module_items(ui),
                         "Tools" => self.tool_items(ui),
@@ -832,6 +838,7 @@ impl App {
                             None => false,
                         },
                     };
+                    ui.data_mut(|d| d.remove::<f32>(egui::Id::new(NAV_TEXT_X)));
                 });
             });
         let pointer = ctx.pointer_hover_pos();
