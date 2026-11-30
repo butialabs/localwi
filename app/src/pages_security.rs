@@ -904,7 +904,7 @@ impl App {
             return;
         };
         let (mut yes, mut no) = (false, false);
-        egui::Modal::new(egui::Id::new("confirm_sec_rollback")).show(ctx, |ui| {
+        ui::modal(ctx, "confirm_sec_rollback").show(ctx, |ui| {
             ui.set_width(420.0);
             ui::section(ui, &crate::trf!("Roll back {project}?", project));
             ui.add_space(ui::S2);

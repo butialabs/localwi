@@ -1230,7 +1230,7 @@ impl App {
             return;
         };
         let (mut yes, mut no) = (false, false);
-        egui::Modal::new(egui::Id::new("confirm_wp_rollback")).show(ctx, |ui| {
+        ui::modal(ctx, "confirm_wp_rollback").show(ctx, |ui| {
             ui.set_width(420.0);
             ui::section(ui, &crate::trf!("Roll back {site}?", site));
             ui.add_space(ui::S2);

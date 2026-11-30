@@ -437,6 +437,10 @@ pub fn section(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).size(T_SECTION).family(semibold()));
 }
 
+pub fn modal(ctx: &egui::Context, id: &str) -> egui::Modal {
+    egui::Modal::new(egui::Id::new(id)).frame(egui::Frame::window(&ctx.style()).inner_margin(Margin::same(S6 as i8)))
+}
+
 pub fn muted(text: impl Into<String>) -> RichText {
     RichText::new(crate::i18n::tr(&text.into())).color(pal().text_muted)
 }

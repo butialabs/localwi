@@ -974,7 +974,7 @@ impl App {
     fn folder_rename_dialog(&mut self, ctx: &egui::Context) {
         let Some((from, mut to)) = self.folder_rename.clone() else { return };
         let (mut ok, mut cancel) = (false, false);
-        egui::Modal::new(egui::Id::new("rename_folder")).show(ctx, |ui| {
+        ui::modal(ctx, "rename_folder").show(ctx, |ui| {
             ui.set_width(360.0);
             ui::section(ui, &format!("{} \"{from}\"", crate::i18n::tr("Rename folder")));
             ui.add_space(ui::S2);
@@ -2291,7 +2291,7 @@ impl App {
         };
         let mut yes = false;
         let mut no = false;
-        egui::Modal::new(egui::Id::new("confirm_kill")).show(ctx, |ui| {
+        ui::modal(ctx, "confirm_kill").show(ctx, |ui| {
             ui.set_width(440.0);
             ui::section(ui, &crate::trf!("Kill {what}?", what));
             ui.add_space(ui::S2);
@@ -2328,7 +2328,7 @@ impl App {
             let dir = crate::tools::dir(&self.settings.root, t);
             let mut yes = false;
             let mut no = false;
-            egui::Modal::new(egui::Id::new("confirm_remove_tool")).show(ctx, |ui| {
+            ui::modal(ctx, "confirm_remove_tool").show(ctx, |ui| {
                 ui.set_width(440.0);
                 ui::section(ui, &crate::trf!("Remove {name}?", name = t.name()));
                 ui.add_space(ui::S2);
@@ -2365,7 +2365,7 @@ impl App {
         let holds_data = matches!(kind, ServiceKind::MySql | ServiceKind::PostgreSql | ServiceKind::MongoDb | ServiceKind::Redis | ServiceKind::RustFs);
         let mut yes = false;
         let mut no = false;
-        egui::Modal::new(egui::Id::new("confirm_remove")).show(ctx, |ui| {
+        ui::modal(ctx, "confirm_remove").show(ctx, |ui| {
             ui.set_width(460.0);
             ui::section(ui, &crate::trf!("Remove {folder}?", folder));
             ui.add_space(ui::S2);
@@ -2508,7 +2508,7 @@ impl App {
             return;
         }
         let (mut save, mut discard, mut cancel) = (false, false, false);
-        egui::Modal::new(egui::Id::new("confirm_leave")).show(ctx, |ui| {
+        ui::modal(ctx, "confirm_leave").show(ctx, |ui| {
             ui.set_width(380.0);
             ui::section(ui, "Save your changes?");
             ui.add_space(ui::S2);
@@ -2550,7 +2550,7 @@ impl App {
         };
         let mut yes = false;
         let mut no = false;
-        egui::Modal::new(egui::Id::new("confirm_delete")).show(ctx, |ui| {
+        ui::modal(ctx, "confirm_delete").show(ctx, |ui| {
             ui.set_width(380.0);
             ui::section(ui, &crate::trf!("Delete \"{name}\"?", name = s.name));
             ui.add_space(ui::S2);
