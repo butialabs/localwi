@@ -221,6 +221,9 @@ fn install_fonts(ctx: &egui::Context) {
         regular.push("segoe".into());
         semi.push("segoe".into());
     }
+    fonts.font_data.insert("phosphor".into(), Arc::new(egui_phosphor::Variant::Regular.font_data()));
+    regular.push("phosphor".into());
+    semi.push("phosphor".into());
     regular.extend(base.iter().cloned());
     semi.extend(base);
     fonts.families.insert(FontFamily::Proportional, regular);

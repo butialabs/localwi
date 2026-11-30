@@ -268,6 +268,7 @@ struct App {
     log: Vec<String>,
     page: Page,
     closed_groups: HashSet<&'static str>,
+    flyout: Option<(&'static str, egui::Rect, Instant)>,
     /// Collapsed folders in the projects column (lowercase).
     closed_folders: HashSet<String>,
     /// (name, new name typed)
@@ -451,6 +452,7 @@ impl App {
             log,
             page: Page::Overview,
             closed_groups: HashSet::new(),
+            flyout: None,
             closed_folders: HashSet::new(),
             folder_rename: None,
             svc_tab: SvcTab::Versions,
@@ -522,7 +524,8 @@ impl App {
         app.watch_git();
         // Screenshots: LOCALWI_DEMO=1 shows sample projects (never saved).
         if app.screenshot.is_some() && std::env::var_os("LOCALWI_DEMO").is_some() {
-            let root = app.settings.document_root.display().to_string();
+            // A plain path, not the build folder's.
+            let root = String::from(r"C:\www");
             let mk = |name: &str, kind: SiteKind, host: &str| {
                 let mut s = Site::new_default(&app.settings);
                 s.name = name.into();
@@ -546,6 +549,11 @@ impl App {
         if app.screenshot.is_some() {
             if let Ok(t) = std::env::var("LOCALWI_NOTICE") {
                 app.toasts.push(Toast { text: t, error: false, born: Instant::now() });
+            }
+            match std::env::var("LOCALWI_SIDEBAR").as_deref() {
+                Ok("collapsed") => app.settings.sidebar_collapsed = true,
+                Ok("expanded") => app.settings.sidebar_collapsed = false,
+                _ => {}
             }
             // LOCALWI_TAB=versions|config|logs picks a service page's tab (tools: Preferences tab).
             match std::env::var("LOCALWI_TAB").as_deref() {
@@ -846,6 +854,7 @@ impl App {
                     if d.language != self.settings.language {
                         crate::i18n::set(&d.language);
                     }
+                    d.sidebar_collapsed = self.settings.sidebar_collapsed;
                     self.settings = d;
                     self.sync_control();
                     if startup_changed && self.screenshot.is_none() {
@@ -2527,16 +2536,23 @@ impl eframe::App for App {
             ctx.request_repaint_after(Duration::from_millis(500));
         }
 
+        if ctx.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::B))) {
+            self.toggle_sidebar();
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Q))) {
+            self.quit(ctx);
+            return;
+        }
         egui::SidePanel::left("sidebar")
-            .exact_width(244.0)
+            .exact_width(if self.settings.sidebar_collapsed { 56.0 } else { 244.0 })
             .resizable(false)
             .frame(
                 egui::Frame::default()
                     .fill(ui::pal().sidebar)
                     // No frame stroke: the panel's separator is its right border.
-                    .inner_margin(egui::Margin { left: 12, right: 12, top: 14, bottom: 12 }),
+                    .inner_margin(if self.settings.sidebar_collapsed { egui::Margin { left: 8, right: 8, top: 14, bottom: 12 } } else { egui::Margin { left: 12, right: 12, top: 14, bottom: 12 } }),
             )
-            .show(ctx, |ui| self.sidebar(ui, ctx));
+            .show(ctx, |ui| self.sidebar(ui));
 
         egui::SidePanel::left("projects")
             .exact_width(280.0)

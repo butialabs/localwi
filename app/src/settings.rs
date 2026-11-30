@@ -52,6 +52,7 @@ pub struct Settings {
     pub hostname_format: String,
     pub run_at_startup: bool,
     pub run_minimized: bool,
+    pub sidebar_collapsed: bool,
     pub auto_start: bool,
     /// Run bin\cronical\cronical.dat while Localwi is open.
     pub localwi_cron: bool,
@@ -214,6 +215,7 @@ impl Settings {
             hostname_format: get(ini, "preferences", "HostnameFormat").cloned().unwrap_or_else(|| "{name}.test".into()),
             run_at_startup: get_bool(ini, "preferences", "RunAtStartup", false),
             run_minimized: get_bool(ini, "preferences", "MinimizeWhenRun", false),
+            sidebar_collapsed: get_bool(ini, "preferences", "SidebarCollapsed", false),
             auto_start: get_bool(ini, "preferences", "AutoStart", false),
             localwi_cron: get_bool(ini, "preferences", "LocalwiCron", false),
             protect_databases: get_bool(ini, "preferences", "ProtectDatabases", false),
@@ -261,6 +263,7 @@ impl Settings {
         s += &format!("HostnameFormat={}\r\n", self.hostname_format);
         s += &format!("RunAtStartup={}\r\n", b(self.run_at_startup));
         s += &format!("MinimizeWhenRun={}\r\n", b(self.run_minimized));
+        s += &format!("SidebarCollapsed={}\r\n", b(self.sidebar_collapsed));
         s += &format!("AutoStart={}\r\n", b(self.auto_start));
         s += &format!("LocalwiCron={}\r\n", b(self.localwi_cron));
         s += &format!("ProtectDatabases={}\r\n", b(self.protect_databases));

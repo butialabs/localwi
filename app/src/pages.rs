@@ -12,21 +12,34 @@ use crate::{parse_port, App, ConfigEditor, LogView, Page, PrefTab, SvcTab};
 
 const ROW_H: f32 = 30.0;
 
-/// Side menu row: optional status dot, label, optional switch. Returns (row clicked, switch clicked).
-fn nav_row(ui: &mut egui::Ui, selected: bool, indent: f32, label: &str, dot: Option<Health>, switch: Option<bool>, accent_text: bool) -> (bool, bool) {
-    nav_row_colored(ui, selected, indent, label, dot, switch, if accent_text { Some(ui::pal().accent_text) } else { None })
+const ICON_CX: f32 = 18.0;
+const TEXT_X: f32 = 36.0;
+const DOT_RX: f32 = 14.0;
+
+fn status_dot(p: &egui::Painter, c: egui::Pos2, h: Health) {
+    match h {
+        Health::Off => {
+            p.circle_stroke(c, 3.5, Stroke::new(1.5_f32, ui::pal().off));
+        }
+        _ => {
+            p.circle_filled(c, 4.0, h.color());
+        }
+    }
+}
+
+fn nav_row(ui: &mut egui::Ui, selected: bool, label: &str, icon: Option<&str>, dot: Option<Health>, accent_text: bool) -> bool {
+    nav_row_colored(ui, selected, label, icon, dot, if accent_text { Some(ui::pal().accent_text) } else { None })
 }
 
 /// `nav_row` with its own text colour (muted for a service that isn't installed).
 fn nav_row_colored(
     ui: &mut egui::Ui,
     selected: bool,
-    indent: f32,
     label: &str,
+    icon: Option<&str>,
     dot: Option<Health>,
-    switch: Option<bool>,
     text_color: Option<egui::Color32>,
-) -> (bool, bool) {
+) -> bool {
     let label = &crate::i18n::tr(label);
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, ROW_H), Sense::click());
@@ -37,37 +50,25 @@ fn nav_row_colored(
     } else if hovered {
         p.rect_filled(rect, 2.0, ui::pal().hover);
     }
-    let mut x = rect.left() + 10.0 + indent;
     let cy = rect.center().y;
-    if let Some(h) = dot {
-        match h {
-            Health::Off => {
-                p.circle_stroke(egui::pos2(x + 4.0, cy), 3.8, Stroke::new(1.5_f32, ui::pal().off));
-            }
-            _ => {
-                p.circle_filled(egui::pos2(x + 4.0, cy), 4.2, h.color());
-            }
-        }
-        x += 16.0;
-    }
-    let right_limit = if switch.is_some() { rect.right() - 50.0 } else { rect.right() - 8.0 };
     let color = if selected { ui::pal().accent_text } else { text_color.unwrap_or(ui::pal().text) };
+    if let Some(ic) = icon {
+        let ic_color = if selected || text_color.is_some() { color } else if hovered { ui::pal().text } else { ui::pal().text_muted };
+        p.text(egui::pos2(rect.left() + ICON_CX, cy), Align2::CENTER_CENTER, ic, FontId::proportional(16.0), ic_color);
+    }
+    let x = rect.left() + TEXT_X;
+    let right_limit = rect.right() - if dot.is_some() { DOT_RX + 10.0 } else { 8.0 };
     let family = if selected { ui::semibold() } else { egui::FontFamily::Proportional };
     let clip = egui::Rect::from_min_max(egui::pos2(x, rect.top()), egui::pos2(right_limit, rect.bottom()));
     p.with_clip_rect(clip).text(egui::pos2(x, cy), Align2::LEFT_CENTER, label, FontId::new(ui::T_BODY, family), color);
-    let mut switched = false;
-    if let Some(on) = switch {
-        let r = egui::Rect::from_center_size(egui::pos2(rect.right() - 25.0, cy), Vec2::new(34.0, 19.0));
-        let s = ui::toggle_at(ui, r, resp.id.with("switch"), on);
-        let tip = if on { crate::i18n::trs("Click to stop") } else { crate::i18n::trs("Click to start") };
-        switched = s.on_hover_text(tip).clicked();
+    if let Some(h) = dot {
+        status_dot(&p, egui::pos2(rect.right() - DOT_RX, cy), h);
     }
-    (resp.clicked() && !switched, switched)
+    resp.clicked()
 }
 
-/// Status dot, name, address, and a run switch when it has something to run.
-/// Returns (row clicked, switch clicked).
-fn project_row(ui: &mut egui::Ui, selected: bool, name: &str, sub: &str, kind: &str, dot: Health, switch: Option<bool>) -> (bool, bool) {
+/// Status dot, name and address. Its actions are in the right-click menu and on its page.
+fn project_row(ui: &mut egui::Ui, selected: bool, name: &str, sub: &str, kind: &str, dot: Health) -> egui::Response {
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 50.0), Sense::click());
     let p = ui.painter().clone();
@@ -86,8 +87,7 @@ fn project_row(ui: &mut egui::Ui, selected: bool, name: &str, sub: &str, kind: &
         }
     }
     let tx = x + 16.0;
-    let right = if switch.is_some() { rect.right() - 52.0 } else { rect.right() - 10.0 };
-    let clip = egui::Rect::from_min_max(egui::pos2(tx, rect.top()), egui::pos2(right, rect.bottom()));
+    let clip = egui::Rect::from_min_max(egui::pos2(tx, rect.top()), egui::pos2(rect.right() - 10.0, rect.bottom()));
     let pc = p.with_clip_rect(clip);
     pc.text(
         egui::pos2(tx, rect.top() + 17.0),
@@ -103,13 +103,7 @@ fn project_row(ui: &mut egui::Ui, selected: bool, name: &str, sub: &str, kind: &
         FontId::new(ui::T_SMALL, egui::FontFamily::Proportional),
         ui::pal().text_muted,
     );
-    let mut switched = false;
-    if let Some(on) = switch {
-        let r = egui::Rect::from_center_size(egui::pos2(rect.right() - 27.0, rect.center().y), Vec2::new(34.0, 19.0));
-        let s = ui::toggle_at(ui, r, resp.id.with("switch"), on);
-        switched = s.on_hover_text(if on { crate::i18n::trs("Stop its processes") } else { crate::i18n::trs("Start its processes") }).clicked();
-    }
-    (resp.clicked() && !switched, switched)
+    resp
 }
 
 /// A project folder: chevron, name, project count. Click toggles it; the caller adds the
@@ -136,15 +130,56 @@ fn folder_header(ui: &mut egui::Ui, name: &str, count: usize, open: bool) -> egu
     resp
 }
 
+fn group_icon(group: &str) -> &'static str {
+    use egui_phosphor::regular as ph;
+    match group {
+        "Webservice" => ph::GLOBE,
+        "Languages" => ph::CODE,
+        "Databases" => ph::DATABASE,
+        "Cache" => ph::LIGHTNING,
+        "Email" => ph::ENVELOPE,
+        "Storage" => ph::HARD_DRIVES,
+        "Modules" => ph::PUZZLE_PIECE,
+        "Tools" => ph::WRENCH,
+        _ => ph::SQUARES_FOUR,
+    }
+}
+
+fn icon_button(ui: &mut egui::Ui, icon: &str, selected: bool, dot: Option<Health>, size: Vec2) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let p = ui.painter();
+    let hovered = resp.hovered();
+    if selected {
+        p.rect_filled(rect, 2.0, ui::pal().accent_soft);
+    } else if hovered {
+        p.rect_filled(rect, 2.0, ui::pal().hover);
+    }
+    let color = if selected {
+        ui::pal().accent_text
+    } else if hovered {
+        ui::pal().text
+    } else {
+        ui::pal().text_muted
+    };
+    p.text(rect.center(), Align2::CENTER_CENTER, icon, FontId::proportional(19.0), color);
+    // Status beside the icon, on the right like in the full menu. Stopped shows nothing.
+    if let Some(h) = dot.filter(|h| *h != Health::Off) {
+        p.circle_filled(egui::pos2(rect.right() - 5.0, rect.center().y), 3.0, h.color());
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 fn group_header(ui: &mut egui::Ui, title: &str, open: bool) -> bool {
+    let icon = group_icon(title);
     let title = &crate::i18n::tr(title);
     ui.add_space(ui::S2);
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 24.0), Sense::click());
     let p = ui.painter();
     let color = if resp.hovered() { ui::pal().text } else { ui::pal().text_muted };
-    p.text(egui::pos2(rect.left() + 10.0, rect.center().y), Align2::LEFT_CENTER, title.to_uppercase(), FontId::new(11.5, ui::semibold()), color);
-    let c = egui::pos2(rect.right() - 14.0, rect.center().y);
+    p.text(egui::pos2(rect.left() + ICON_CX, rect.center().y), Align2::CENTER_CENTER, icon, FontId::proportional(15.0), color);
+    p.text(egui::pos2(rect.left() + TEXT_X, rect.center().y), Align2::LEFT_CENTER, title.to_uppercase(), FontId::new(11.5, ui::semibold()), color);
+    let c = egui::pos2(rect.right() - DOT_RX, rect.center().y);
     let pts = if open {
         vec![egui::pos2(c.x - 4.0, c.y - 2.0), egui::pos2(c.x + 4.0, c.y - 2.0), egui::pos2(c.x, c.y + 3.0)]
     } else {
@@ -518,35 +553,39 @@ pub(crate) fn form_grid(ui: &mut egui::Ui, id: &str, add: impl FnOnce(&mut egui:
 impl App {
     // ================================================================= side menu
 
-    pub(crate) fn sidebar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+    pub(crate) fn sidebar(&mut self, ui: &mut egui::Ui) {
+        if self.settings.sidebar_collapsed {
+            self.sidebar_rail(ui);
+            return;
+        }
+        self.flyout = None;
         ui.spacing_mut().item_spacing.y = 2.0;
-        let any = self.any_running();
-        let (_, sw) = nav_row(ui, false, 0.0, "Start all", None, Some(any), false);
-        if sw {
-            if any {
-                self.stop_all()
-            } else {
-                self.start_all()
-            }
+        let (up, total) = self.running_count();
+        let mut toggle = false;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            toggle = icon_button(ui, egui_phosphor::regular::SIDEBAR_SIMPLE, false, None, Vec2::new(ICON_CX * 2.0, ROW_H))
+                .on_hover_text(crate::i18n::tr("Collapse the menu (Ctrl+B)"))
+                .clicked();
+            ui.label(ui::small_muted(crate::trf!("{up} of {total} services running", up, total)));
+        });
+        if toggle {
+            self.toggle_sidebar();
         }
         ui.add_space(ui::S1);
         ui.separator();
 
         let update = self.update_available();
-        // Preferences, Quit, the update notice and the version line.
-        let bottom_h = (if update.is_some() { 3.0 } else { 2.0 }) * ROW_H + 18.0 + 22.0;
+        // Preferences, the update notice and the version line.
+        let bottom_h = (if update.is_some() { 2.0 } else { 1.0 }) * ROW_H + 18.0 + 22.0;
         let avail = ui.available_height() - bottom_h;
         egui::ScrollArea::vertical().max_height(avail).auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            if nav_row(ui, self.page == Page::Overview, 0.0, "Overview", None, None, false).0 {
+            if nav_row(ui, self.page == Page::Overview, "Overview", Some(group_icon("Overview")), None, false) {
                 self.leave(|a| a.page = Page::Overview);
             }
-
-            // Services by kind. All show, installed or not (muted, opening Versions), except those
-            // hidden in Preferences.
             for (cat, kinds) in services::CATEGORIES {
-                let present: Vec<ServiceKind> = kinds.iter().copied().filter(|k| !self.settings.is_hidden(*k)).collect();
-                if present.is_empty() {
+                if self.visible_services(kinds).is_empty() {
                     continue;
                 }
                 let open = !self.closed_groups.contains(cat);
@@ -554,106 +593,33 @@ impl App {
                     self.toggle_group(cat);
                 }
                 if open {
-                    for k in present {
-                        let name = services::display_name(&self.settings, k);
-                        let selected = self.page == Page::Service(k);
-                        if !self.installed(k) {
-                            let (row, _) = nav_row_colored(ui, selected, 0.0, &name, Some(Health::Off), None, Some(ui::pal().text_muted));
-                            if row {
-                                self.leave(move |a| {
-                                    a.page = Page::Service(k);
-                                    a.svc_tab = SvcTab::Versions;
-                                });
-                            }
-                            continue;
-                        }
-                        let h = self.health(k);
-                        let running = matches!(h, Health::On | Health::Other);
-                        let (row, sw) = nav_row(ui, selected, 0.0, &name, Some(h), Some(running), false);
-                        if row {
-                            self.leave(move |a| a.page = Page::Service(k));
-                        }
-                        if sw {
-                            self.toggle_service(k);
-                        }
-                    }
+                    self.service_items(ui, kinds);
                 }
             }
-
-            // Modules: always listed; muted while what they need is missing.
             let open = !self.closed_groups.contains("modules");
             if group_header(ui, "Modules", open) {
                 self.toggle_group("modules");
             }
             if open {
-                for m in crate::modules::ALL_MODULES {
-                    let selected = self.page == Page::Module(m);
-                    let (ready, busy) = match m {
-                        crate::modules::ModuleKind::WordPress => {
-                            (crate::tools::path(&self.settings.root, crate::tools::Tool::WpCli).is_some(), self.wp.running())
-                        }
-                        // Audits need nothing installed (updates need Composer, npm).
-                        crate::modules::ModuleKind::Security => (true, self.sec.running()),
-                    };
-                    let label = if busy { crate::trf!("{name} (working)", name = m.name()) } else { m.name().to_string() };
-                    let (row, _) = if ready {
-                        nav_row(ui, selected, 0.0, &label, Some(if busy { Health::Other } else { Health::Off }), None, false)
-                    } else {
-                        nav_row_colored(ui, selected, 0.0, &label, Some(Health::Off), None, Some(ui::pal().text_muted))
-                    };
-                    if row {
-                        self.leave(move |a| a.page = Page::Module(m));
-                    }
-                }
+                self.module_items(ui);
             }
-
             let open = !self.closed_groups.contains("tools");
             if group_header(ui, "Tools", open) {
                 self.toggle_group("tools");
             }
             if open {
-                if nav_row(ui, false, 0.0, "Terminal", None, None, false).0 {
-                    let d = self.settings.document_root.clone();
-                    self.open_terminal_at(&d, None);
-                }
-                if nav_row(ui, false, 0.0, "Open root folder", None, None, false).0 {
-                    self.open_root();
-                }
-                if nav_row(ui, self.page == Page::Cron, 0.0, "Scheduled tasks (cron)", None, None, false).0 {
-                    self.leave(|a| a.page = Page::Cron);
-                }
-                if nav_row(ui, self.page == Page::Procfile, 0.0, "Procfile", None, None, false).0 {
-                    self.leave(|a| {
-                        a.reload_localwi_procfile();
-                        a.page = Page::Procfile;
-                    });
-                }
-                if nav_row(ui, self.page == Page::Hosts, 0.0, "Hosts file", None, None, false).0 {
-                    self.leave(|a| {
-                        // Reread (it may have changed in Notepad), unless it has unsaved edits.
-                        if !matches!(&a.hosts_edit, Some(Ok((t, s))) if t != s) {
-                            a.hosts_edit = None;
-                        }
-                        a.page = Page::Hosts;
-                    });
-                }
-                if nav_row(ui, self.page == Page::Activity, 0.0, "Activity log", None, None, false).0 {
-                    self.leave(|a| a.page = Page::Activity);
-                }
+                self.tool_items(ui);
             }
         });
 
         ui.separator();
-        if nav_row(ui, self.page == Page::Preferences, 0.0, "Preferences", None, None, false).0 {
+        if nav_row(ui, self.page == Page::Preferences, "Preferences", Some(egui_phosphor::regular::GEAR), None, false) {
             self.open_prefs(None);
-        }
-        if nav_row(ui, false, 0.0, "Quit Localwi", None, None, false).0 {
-            self.quit(ctx);
         }
         // A newer version, above the current one.
         if let Some(v) = update {
             let label = if v == "ready" { crate::i18n::tr("Restart to finish updating") } else { crate::trf!("Update to {v}", v) };
-            if nav_row(ui, false, 0.0, &label, None, None, true).0 {
+            if nav_row(ui, false, &label, Some(egui_phosphor::regular::ARROW_CIRCLE_UP), None, true) {
                 self.open_prefs(Some(PrefTab::Updates));
             }
         }
@@ -662,6 +628,225 @@ impl App {
             ui.add_space(ui::S3);
             ui.label(ui::small_muted(format!("Localwi {}", crate::updater::CURRENT)));
         });
+    }
+
+    pub(crate) fn toggle_sidebar(&mut self) {
+        self.settings.sidebar_collapsed = !self.settings.sidebar_collapsed;
+        self.flyout = None;
+        self.save_settings();
+    }
+
+    fn visible_services(&self, kinds: &[ServiceKind]) -> Vec<ServiceKind> {
+        kinds.iter().copied().filter(|k| !self.settings.is_hidden(*k)).collect()
+    }
+
+    fn group_health(&mut self, kinds: &[ServiceKind]) -> Health {
+        let installed: Vec<ServiceKind> = kinds.iter().copied().filter(|k| self.installed(*k)).collect();
+        let hs: Vec<Health> = installed.into_iter().map(|k| self.health(k)).collect();
+        if hs.contains(&Health::Failed) {
+            Health::Failed
+        } else if hs.contains(&Health::On) {
+            Health::On
+        } else if hs.contains(&Health::Other) {
+            Health::Other
+        } else {
+            Health::Off
+        }
+    }
+
+    fn service_items(&mut self, ui: &mut egui::Ui, kinds: &[ServiceKind]) -> bool {
+        let mut clicked = false;
+        for k in self.visible_services(kinds) {
+            let name = services::display_name(&self.settings, k);
+            let selected = self.page == Page::Service(k);
+            if !self.installed(k) {
+                if nav_row_colored(ui, selected, &name, None, None, Some(ui::pal().text_muted)) {
+                    clicked = true;
+                    self.leave(move |a| {
+                        a.page = Page::Service(k);
+                        a.svc_tab = SvcTab::Versions;
+                    });
+                }
+                continue;
+            }
+            let h = self.health(k);
+            if nav_row(ui, selected, &name, None, Some(h), false) {
+                clicked = true;
+                self.leave(move |a| a.page = Page::Service(k));
+            }
+        }
+        clicked
+    }
+
+    fn module_items(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut clicked = false;
+        for m in crate::modules::ALL_MODULES {
+            let selected = self.page == Page::Module(m);
+            let (ready, busy) = match m {
+                crate::modules::ModuleKind::WordPress => (crate::tools::path(&self.settings.root, crate::tools::Tool::WpCli).is_some(), self.wp.running()),
+                crate::modules::ModuleKind::Security => (true, self.sec.running()),
+            };
+            let label = if busy { crate::trf!("{name} (working)", name = m.name()) } else { m.name().to_string() };
+            let row = if ready {
+                nav_row(ui, selected, &label, None, busy.then_some(Health::Other), false)
+            } else {
+                nav_row_colored(ui, selected, &label, None, None, Some(ui::pal().text_muted))
+            };
+            if row {
+                clicked = true;
+                self.leave(move |a| a.page = Page::Module(m));
+            }
+        }
+        clicked
+    }
+
+    fn tool_items(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut clicked = false;
+        if nav_row(ui, false, "Terminal", None, None, false) {
+            clicked = true;
+            let d = self.settings.document_root.clone();
+            self.open_terminal_at(&d, None);
+        }
+        if nav_row(ui, false, "Open root folder", None, None, false) {
+            clicked = true;
+            self.open_root();
+        }
+        if nav_row(ui, self.page == Page::Cron, "Scheduled tasks (cron)", None, None, false) {
+            clicked = true;
+            self.leave(|a| a.page = Page::Cron);
+        }
+        if nav_row(ui, self.page == Page::Procfile, "Procfile", None, None, false) {
+            clicked = true;
+            self.leave(|a| {
+                a.reload_localwi_procfile();
+                a.page = Page::Procfile;
+            });
+        }
+        if nav_row(ui, self.page == Page::Hosts, "Hosts file", None, None, false) {
+            clicked = true;
+            self.leave(|a| {
+                if !matches!(&a.hosts_edit, Some(Ok((t, s))) if t != s) {
+                    a.hosts_edit = None;
+                }
+                a.page = Page::Hosts;
+            });
+        }
+        if nav_row(ui, self.page == Page::Activity, "Activity log", None, None, false) {
+            clicked = true;
+            self.leave(|a| a.page = Page::Activity);
+        }
+        clicked
+    }
+
+    fn sidebar_rail(&mut self, ui: &mut egui::Ui) {
+        use egui_phosphor::regular as ph;
+        ui.spacing_mut().item_spacing.y = 4.0;
+        let size = Vec2::new(ui.available_width(), 36.0);
+        if icon_button(ui, ph::SIDEBAR_SIMPLE, false, None, size).on_hover_text(crate::i18n::tr("Expand the menu (Ctrl+B)")).clicked() {
+            self.toggle_sidebar();
+            return;
+        }
+        ui.separator();
+        let now = Instant::now();
+        let mut hovered: Option<(&'static str, egui::Rect)> = None;
+
+        let r = icon_button(ui, group_icon("Overview"), self.page == Page::Overview, None, size).on_hover_text(crate::i18n::tr("Overview"));
+        if r.clicked() {
+            self.leave(|a| a.page = Page::Overview);
+        }
+        for (cat, kinds) in services::CATEGORIES {
+            let present = self.visible_services(kinds);
+            if present.is_empty() {
+                continue;
+            }
+            let selected = present.iter().any(|k| self.page == Page::Service(*k));
+            let h = self.group_health(&present);
+            let r = icon_button(ui, group_icon(cat), selected, Some(h), size);
+            if r.hovered() {
+                hovered = Some((cat, r.rect));
+            }
+            if r.clicked() && present.len() == 1 {
+                let k = present[0];
+                let installed = self.installed(k);
+                self.flyout = None;
+                self.leave(move |a| {
+                    a.page = Page::Service(k);
+                    if !installed {
+                        a.svc_tab = SvcTab::Versions;
+                    }
+                });
+            }
+        }
+        let selected = matches!(self.page, Page::Module(_));
+        let r = icon_button(ui, group_icon("Modules"), selected, None, size);
+        if r.hovered() {
+            hovered = Some(("Modules", r.rect));
+        }
+        let selected = matches!(self.page, Page::Cron | Page::Procfile | Page::Hosts | Page::Activity);
+        let r = icon_button(ui, group_icon("Tools"), selected, None, size);
+        if r.hovered() {
+            hovered = Some(("Tools", r.rect));
+        }
+
+        let update = self.update_available();
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+            let r = icon_button(ui, ph::GEAR, self.page == Page::Preferences, None, size).on_hover_text(crate::i18n::tr("Preferences"));
+            if r.clicked() {
+                self.open_prefs(None);
+            }
+            if let Some(v) = update {
+                let label = if v == "ready" { crate::i18n::tr("Restart to finish updating") } else { crate::trf!("Update to {v}", v) };
+                if icon_button(ui, ph::ARROW_CIRCLE_UP, true, None, size).on_hover_text(label).clicked() {
+                    self.open_prefs(Some(PrefTab::Updates));
+                }
+            }
+        });
+
+        if let Some((key, rect)) = hovered {
+            self.flyout = Some((key, rect, now));
+        }
+        self.rail_flyout(ui.ctx(), now);
+    }
+
+    fn rail_flyout(&mut self, ctx: &egui::Context, now: Instant) {
+        let Some((key, icon, since)) = self.flyout else { return };
+        let mut clicked = false;
+        let area = egui::Area::new(egui::Id::new("rail_flyout"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(egui::pos2(icon.right() + 4.0, icon.top()))
+            .constrain(true)
+            .show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(6)).show(ui, |ui| {
+                    ui.set_width(210.0);
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.add_space(ui::S1);
+                    ui.horizontal(|ui| {
+                        ui.add_space(TEXT_X);
+                        ui.label(RichText::new(crate::i18n::tr(key).to_uppercase()).size(11.5).family(ui::semibold()).color(ui::pal().text_muted));
+                    });
+                    ui.add_space(ui::S1);
+                    clicked = match key {
+                        "Modules" => self.module_items(ui),
+                        "Tools" => self.tool_items(ui),
+                        cat => match services::CATEGORIES.iter().find(|(c, _)| *c == cat) {
+                            Some((_, kinds)) => self.service_items(ui, kinds),
+                            None => false,
+                        },
+                    };
+                });
+            });
+        let pointer = ctx.pointer_hover_pos();
+        let zone = icon.union(area.response.rect).expand(2.0);
+        let inside = pointer.is_some_and(|p| zone.contains(p));
+        if clicked {
+            self.flyout = None;
+        } else if inside {
+            self.flyout = Some((key, icon, now));
+        } else if now.duration_since(since) > Duration::from_millis(200) {
+            self.flyout = None;
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(50));
+        }
     }
 
     fn update_available(&self) -> Option<String> {
@@ -701,7 +886,7 @@ impl App {
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             if adding {
-                project_row(ui, true, crate::i18n::trs("New project"), crate::i18n::trs("not saved yet"), crate::i18n::trs("draft"), Health::Off, None);
+                project_row(ui, true, crate::i18n::trs("New project"), crate::i18n::trs("not saved yet"), crate::i18n::trs("draft"), Health::Off);
             }
             if self.sites.is_empty() && !adding {
                 ui.add_space(ui::S3);
@@ -834,16 +1019,40 @@ impl App {
         if self.tunnels.contains_key(&s.name) {
             sub = crate::trf!("{sub}  \u{b7}  public", sub);
         }
-        let (row, sw) = project_row(ui, editing == Some(i), &s.name, &sub, s.kind.short(), h, runnable.then_some(running));
-        if row {
+        let resp = project_row(ui, editing == Some(i), &s.name, &sub, s.kind.short(), h);
+        if resp.clicked() {
             self.open_editor(Some(i), None);
         }
-        if sw {
-            if running {
-                self.stop_project(&s.name)
-            } else {
-                self.start_project(i, false)
+        let mut act: Option<u8> = None;
+        resp.context_menu(|ui| {
+            if s.has_address() && s.enabled && ui.button(crate::i18n::tr("Open in browser")).clicked() {
+                act = Some(0);
+                ui.close_menu();
             }
+            if ui.button(crate::i18n::tr("Terminal")).clicked() {
+                act = Some(1);
+                ui.close_menu();
+            }
+            if runnable {
+                let label = if running { crate::i18n::tr("Stop processes") } else { crate::i18n::tr("Start processes") };
+                if ui.button(label).clicked() {
+                    act = Some(2);
+                    ui.close_menu();
+                }
+            }
+            ui.separator();
+            if ui.button(RichText::new(crate::i18n::tr("Delete...")).color(ui::pal().danger)).clicked() {
+                act = Some(3);
+                ui.close_menu();
+            }
+        });
+        match act {
+            Some(0) => services::open_url(&s.url(&self.settings)),
+            Some(1) => self.open_terminal_at(Path::new(&s.root), None),
+            Some(2) if running => self.stop_project(&s.name),
+            Some(2) => self.start_project(i, false),
+            Some(3) => self.confirm_delete = Some(i),
+            _ => {}
         }
     }
 
@@ -2723,6 +2932,7 @@ impl App {
             for (k, sv) in d.services.iter_mut() {
                 sv.path_version = self.settings.services[k].path_version.clone();
             }
+            d.sidebar_collapsed = self.settings.sidebar_collapsed;
             self.settings = d;
             self.sync_control();
             if folders_changed {
@@ -2755,6 +2965,8 @@ impl App {
             Stop(String),
             Log(String),
             StartsWithAll(String, bool),
+            StartProject,
+            StopProject,
             GitFetch,
             GitPull,
             Share,
@@ -2823,14 +3035,18 @@ impl App {
                 if ui::secondary(ui, "Cancel").clicked() {
                     cancel = true;
                 }
-                if let Some(i) = ed.editing {
-                    if ui::danger(ui, "Delete").clicked() {
-                        delete = Some(i);
-                    }
-                }
             });
             if let Some(s) = &saved {
                 ui.horizontal_wrapped(|ui| {
+                    if s.runnable() {
+                        if running.is_empty() {
+                            if ui::secondary(ui, "Start processes").clicked() {
+                                acts.push(Act::StartProject);
+                            }
+                        } else if ui::secondary(ui, "Stop processes").clicked() {
+                            acts.push(Act::StopProject);
+                        }
+                    }
                     if s.has_address() && ui::secondary(ui, "Open").on_hover_text(s.url(settings)).clicked() {
                         acts.push(Act::Open);
                     }
@@ -3901,6 +4117,20 @@ impl App {
                     ui.add_space(ui::S2);
                     nginx_check_line(ui, ed, settings, all_sites, screenshot);
                 });
+                if let Some(i) = ed.editing {
+                    ui.add_space(ui::S6);
+                    ui::card(ui, |ui| {
+                        ui::section(ui, "Danger zone");
+                        ui.horizontal(|ui| {
+                            ui.label(ui::muted("Removes the project from Localwi. Its folder and files stay where they are."));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui::danger(ui, "Delete project").clicked() {
+                                    delete = Some(i);
+                                }
+                            });
+                        });
+                    });
+                }
                 ui.add_space(ui::S6);
             });
 
@@ -4003,6 +4233,8 @@ impl App {
                 }
                 Act::Logs => self.open_project_log(i),
                 Act::Kill => self.ask_kill(crate::KillTarget::Project(i)),
+                Act::StartProject => self.start_project(i, false),
+                Act::StopProject => self.stop_project(&name),
                 Act::Start(k) => self.start_project_proc(i, &k),
                 Act::Stop(k) => self.stop_project_proc(&name, &k),
                 Act::Share => self.share_project(i),
