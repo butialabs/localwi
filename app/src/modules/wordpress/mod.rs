@@ -72,6 +72,33 @@ pub struct Module {
     pub cli_note: Arc<Mutex<Option<Result<String, String>>>>,
 }
 
+#[derive(Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Options {
+    pub show_current: bool,
+    pub integrity: bool,
+    pub git_mode: GitMode,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { show_current: false, integrity: true, git_mode: GitMode::None }
+    }
+}
+
+impl Module {
+    pub fn options(&self) -> Options {
+        Options { show_current: self.show_current, integrity: self.integrity, git_mode: self.git_mode }
+    }
+
+    pub fn save_options_if_changed(&self, before: Options) {
+        let now = self.options();
+        if now != before {
+            super::save_json(super::ModuleKind::WordPress, "options.json", &now);
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Sites,
@@ -131,18 +158,19 @@ pub struct Job {
 impl Module {
     pub fn load() -> Module {
         let audits = super::load_json(super::ModuleKind::WordPress, "audits.json");
+        let opts: Options = super::load_json(super::ModuleKind::WordPress, "options.json");
         Module {
             audits: Arc::new(Mutex::new(audits)),
             cache: Arc::new(Mutex::new(Cache::load())),
             run: Default::default(),
             selected: None,
-            show_current: false,
-            integrity: true,
+            show_current: opts.show_current,
+            integrity: opts.integrity,
             runs: Arc::new(Mutex::new(update::load_runs())),
             picks: HashSet::new(),
             chosen: HashSet::new(),
             open_groups: HashSet::new(),
-            git_mode: GitMode::None,
+            git_mode: opts.git_mode,
             tab: Tab::Sites,
             site_filter: None,
             status_filter: StatusFilter::All,

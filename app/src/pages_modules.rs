@@ -617,6 +617,12 @@ impl App {
     }
 
     fn wp_options(&mut self, ui: &mut egui::Ui) {
+        let before = self.wp.options();
+        self.wp_option_controls(ui);
+        self.wp.save_options_if_changed(before);
+    }
+
+    fn wp_option_controls(&mut self, ui: &mut egui::Ui) {
         let sw = |ui: &mut egui::Ui, on: &mut bool, text: &str, tip: &str| {
             let resp = ui::toggle(ui, *on).on_hover_text(crate::i18n::tr(tip));
             if resp.clicked() {

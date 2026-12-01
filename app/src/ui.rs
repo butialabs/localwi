@@ -965,27 +965,29 @@ pub fn work_queue(ui: &mut egui::Ui, queue: &crate::modules::Queue, step: impl F
             }
         });
         ui.add_space(S2);
-        egui::Grid::new("work-queue").num_columns(2).spacing(Vec2::new(S4, S2)).show(ui, |ui| {
-            for (name, slot) in queue {
-                ui.label(RichText::new(name).family(semibold()));
-                ui.horizontal(|ui| match slot {
-                    Slot::Waiting => {
-                        ui.label(muted("Waiting"));
-                    }
-                    Slot::Active => busy_label(ui, step(name).unwrap_or_else(|| crate::i18n::tr("Starting"))),
-                    Slot::Done(s) => {
-                        ui.label(RichText::new(s).color(pal().ok));
-                    }
-                    Slot::Failed(s) => {
-                        ui.add(egui::Label::new(RichText::new(s).color(pal().danger)).truncate()).on_hover_text(s);
-                    }
-                    Slot::Skipped(why) => {
-                        ui.label(RichText::new(crate::trf!("Skipped: {why}", why = crate::i18n::tr(why))).color(pal().warn));
-                    }
+        ui.spacing_mut().item_spacing.y = S2;
+        for (name, slot) in queue {
+            ui.horizontal(|ui| {
+                let (slot_rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), egui::Sense::hover());
+                if matches!(slot, Slot::Active) {
+                    ui.put(slot_rect, egui::Spinner::new().size(14.0));
+                }
+                ui.add_space(S2);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    ui.add(egui::Label::new(RichText::new(name).family(semibold())).truncate());
+                    let status = match slot {
+                        Slot::Waiting => muted("Waiting"),
+                        Slot::Active => muted(step(name).unwrap_or_else(|| crate::i18n::tr("Starting"))),
+                        Slot::Done(s) => RichText::new(s).color(pal().ok),
+                        Slot::Failed(s) => RichText::new(s).color(pal().danger),
+                        Slot::Skipped(why) => RichText::new(crate::trf!("Skipped: {why}", why = crate::i18n::tr(why))).color(pal().warn),
+                    };
+                    let text = status.text().to_owned();
+                    ui.add(egui::Label::new(status.size(T_SMALL)).truncate()).on_hover_text(text);
                 });
-                ui.end_row();
-            }
-        });
+            });
+        }
     });
     dismiss
 }
