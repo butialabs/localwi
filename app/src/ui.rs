@@ -584,7 +584,11 @@ pub fn tab_bar<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, items: &
         let tw = galley.size().x + 2.0 * S3;
         let r = egui::Rect::from_min_size(egui::pos2(x, bar.top()), Vec2::new(tw, h));
         let resp = ui.interact(r, ui.id().with(("tab", i)), egui::Sense::click());
-        let color = if sel || resp.hovered() { pal().text } else { pal().text_muted };
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, label));
+        if resp.has_focus() {
+            ui.painter().rect_stroke(r.shrink(2.0), 2.0, Stroke::new(1.5_f32, pal().accent_text), egui::StrokeKind::Inside);
+        }
+        let color = if sel || resp.hovered() || resp.has_focus() { pal().text } else { pal().text_muted };
         ui.painter().text(egui::pos2(r.center().x, r.center().y - 2.0), egui::Align2::CENTER_CENTER, label, font, color);
         if sel {
             // The underline sits on the divider.
@@ -642,7 +646,40 @@ fn column_widths(width: f32, weights: &[f32], mins: &[f32]) -> Vec<f32> {
 
 /// Full-width framed table: raised header, hairline separators, hover highlight, centred cells.
 /// `cell(ui, row, column)` draws one cell.
-pub fn table(ui: &mut egui::Ui, cols: &[Col], rows: usize, row_h: f32, mut cell: impl FnMut(&mut egui::Ui, usize, usize)) {
+pub fn table(ui: &mut egui::Ui, cols: &[Col], rows: usize, row_h: f32, cell: impl FnMut(&mut egui::Ui, usize, usize)) {
+    table_inner(ui, cols, rows, row_h, None, cell);
+}
+
+#[derive(Clone, Copy)]
+pub struct HeadPick<'a> {
+    pub ticked: usize,
+    pub total: usize,
+    pub label: &'a str,
+}
+
+impl<'a> HeadPick<'a> {
+    pub fn of<T: Eq + std::hash::Hash>(picks: &std::collections::HashSet<T>, keys: &[T], label: &'a str) -> Self {
+        HeadPick { ticked: keys.iter().filter(|k| picks.contains(*k)).count(), total: keys.len(), label }
+    }
+}
+
+pub fn pick_table(ui: &mut egui::Ui, cols: &[Col], rows: usize, row_h: f32, head: HeadPick, cell: impl FnMut(&mut egui::Ui, usize, usize)) -> bool {
+    table_inner(ui, cols, rows, row_h, Some(head), cell)
+}
+
+/// Header box clicked: all of `keys` ticked becomes none; anything less becomes all.
+pub fn toggle_all<T: Eq + std::hash::Hash + Clone>(picks: &mut std::collections::HashSet<T>, keys: &[T]) {
+    if keys.iter().all(|k| picks.contains(k)) {
+        for k in keys {
+            picks.remove(k);
+        }
+    } else {
+        picks.extend(keys.iter().cloned());
+    }
+}
+
+fn table_inner(ui: &mut egui::Ui, cols: &[Col], rows: usize, row_h: f32, head: Option<HeadPick>, mut cell: impl FnMut(&mut egui::Ui, usize, usize)) -> bool {
+    let mut head_clicked = false;
     egui::Frame::default().fill(pal().surface).stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(2.0).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let width = ui.available_width();
@@ -671,7 +708,23 @@ pub fn table(ui: &mut egui::Ui, cols: &[Col], rows: usize, row_h: f32, mut cell:
         let (hr, _) = ui.allocate_exact_size(Vec2::new(width, 36.0), egui::Sense::hover());
         ui.painter().rect_filled(hr, 0.0, pal().surface_alt);
         ui.painter().line_segment([hr.left_bottom(), hr.right_bottom()], Stroke::new(1.0_f32, pal().border));
-        for (c, (x, w)) in cols.iter().zip(&xs) {
+        if let (Some(h), Some((x, w))) = (head, xs.first()) {
+            let r = egui::Rect::from_min_size(egui::pos2(hr.left() + x + S3, hr.top()), Vec2::new((w - 2.0 * S3).max(10.0), hr.height()));
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::left_to_right(egui::Align::Center)).id_salt("head-pick"));
+            let all = h.total > 0 && h.ticked == h.total;
+            let mut on = all;
+            let label = crate::i18n::tr(h.label);
+            let resp = child
+                .add_enabled(h.total > 0, egui::Checkbox::new(&mut on, "").indeterminate(h.ticked > 0 && !all))
+                .on_hover_text(&label)
+                .on_disabled_hover_text(crate::i18n::tr("Nothing here can be selected."));
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, h.total > 0, all, &label));
+            head_clicked = resp.clicked();
+        }
+        for (ci, (c, (x, w))) in cols.iter().zip(&xs).enumerate() {
+            if head.is_some() && ci == 0 {
+                continue;
+            }
             // Each title stays inside its column.
             let clip = egui::Rect::from_min_size(egui::pos2(hr.left() + x, hr.top()), Vec2::new(w - S1, hr.height()));
             ui.painter().with_clip_rect(clip.intersect(ui.clip_rect())).text(
@@ -709,6 +762,7 @@ pub fn table(ui: &mut egui::Ui, cols: &[Col], rows: usize, row_h: f32, mut cell:
             ui.ctx().request_repaint();
         }
     });
+    head_clicked
 }
 
 /// On/off switch that takes its own layout space.
@@ -721,6 +775,9 @@ pub fn toggle(ui: &mut egui::Ui, on: bool) -> egui::Response {
 /// The same switch at a given place, without moving the layout.
 pub fn toggle_at(ui: &mut egui::Ui, rect: egui::Rect, id: egui::Id, on: bool) -> egui::Response {
     let resp = ui.interact(rect, id, egui::Sense::click());
+    if resp.has_focus() {
+        ui.painter().rect_stroke(rect.expand(3.0), 3.0, Stroke::new(1.5_f32, pal().accent_text), egui::StrokeKind::Outside);
+    }
     let t = ui.ctx().animate_bool_with_time(id, on, 0.15);
     let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t) as u8;
     let off = pal().switch_off;
@@ -877,10 +934,11 @@ pub fn stacked(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     }
 }
 
-/// Checkbox that adds `key` to `picks` or removes it.
-pub fn pick_box<T: Eq + std::hash::Hash + Clone>(ui: &mut egui::Ui, picks: &mut std::collections::HashSet<T>, key: &T) {
+pub fn pick_box<T: Eq + std::hash::Hash + Clone>(ui: &mut egui::Ui, picks: &mut std::collections::HashSet<T>, key: &T, label: &str) {
     let mut on = picks.contains(key);
-    if ui.checkbox(&mut on, "").changed() {
+    let resp = ui.checkbox(&mut on, "");
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, label));
+    if resp.changed() {
         if on {
             picks.insert(key.clone());
         } else {
@@ -889,20 +947,47 @@ pub fn pick_box<T: Eq + std::hash::Hash + Clone>(ui: &mut egui::Ui, picks: &mut 
     }
 }
 
-pub fn select_all<T: Eq + std::hash::Hash + Clone>(ui: &mut egui::Ui, picks: &mut std::collections::HashSet<T>, keys: &[T], label: &str) {
-    if keys.is_empty() {
-        return;
-    }
-    let all = keys.iter().all(|k| picks.contains(k));
-    if secondary(ui, if all { crate::i18n::trs("Clear selection") } else { label }).clicked() {
-        for k in keys {
-            if all {
-                picks.remove(k);
-            } else {
-                picks.insert(k.clone());
+pub fn work_queue(ui: &mut egui::Ui, queue: &crate::modules::Queue, step: impl Fn(&str) -> Option<String>, running: bool) -> bool {
+    use crate::modules::Slot;
+    let mut dismiss = false;
+    let runnable = queue.iter().filter(|(_, s)| !matches!(s, Slot::Skipped(_))).count();
+    let finished = queue.iter().filter(|(_, s)| matches!(s, Slot::Done(_) | Slot::Failed(_))).count();
+    card(ui, |ui| {
+        ui.horizontal(|ui| {
+            section(ui, if running { crate::i18n::trs("Working") } else { crate::i18n::trs("Last update") });
+            ui.label(small_muted(crate::trf!("{finished} of {runnable} done", finished, runnable)));
+            if !running {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if secondary(ui, "Dismiss").clicked() {
+                        dismiss = true;
+                    }
+                });
             }
-        }
-    }
+        });
+        ui.add_space(S2);
+        egui::Grid::new("work-queue").num_columns(2).spacing(Vec2::new(S4, S2)).show(ui, |ui| {
+            for (name, slot) in queue {
+                ui.label(RichText::new(name).family(semibold()));
+                ui.horizontal(|ui| match slot {
+                    Slot::Waiting => {
+                        ui.label(muted("Waiting"));
+                    }
+                    Slot::Active => busy_label(ui, step(name).unwrap_or_else(|| crate::i18n::tr("Starting"))),
+                    Slot::Done(s) => {
+                        ui.label(RichText::new(s).color(pal().ok));
+                    }
+                    Slot::Failed(s) => {
+                        ui.add(egui::Label::new(RichText::new(s).color(pal().danger)).truncate()).on_hover_text(s);
+                    }
+                    Slot::Skipped(why) => {
+                        ui.label(RichText::new(crate::trf!("Skipped: {why}", why = crate::i18n::tr(why))).color(pal().warn));
+                    }
+                });
+                ui.end_row();
+            }
+        });
+    });
+    dismiss
 }
 
 /// Also counts checked items in other tabs and filters within the project scope.

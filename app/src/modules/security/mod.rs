@@ -38,6 +38,7 @@ pub struct Run {
     pub running: bool,
     pub steps: HashMap<String, String>,
     pub phase: String,
+    pub queue: super::Queue,
     /// Taken by the app for a toast.
     pub finished: Option<String>,
 }
@@ -192,36 +193,55 @@ impl Module {
     }
 
     /// One at a time; each is audited again after.
-    pub fn update(&self, jobs: Vec<Job>, git: Option<PathBuf>, tests: bool, ctx: eframe::egui::Context) {
+    pub fn update(&self, jobs: Vec<Job>, skipped: Vec<(String, String)>, git: Option<PathBuf>, tests: bool, ctx: eframe::egui::Context) {
         if jobs.is_empty() || !self.begin() {
             return;
+        }
+        let mut queue: super::Queue = jobs.iter().map(|j| (j.target.name.clone(), super::Slot::Waiting)).collect();
+        queue.extend(skipped.into_iter().map(|(n, why)| (n, super::Slot::Skipped(why))));
+        if let Ok(mut r) = self.run.lock() {
+            r.queue = queue;
         }
         let (audits, cache, runs, run) = (self.audits.clone(), self.cache.clone(), self.runs.clone(), self.run.clone());
         std::thread::spawn(move || {
             let mut notes = Vec::new();
             let mut done = Vec::new();
+            // One project at a time: Composer and npm share their caches.
             for job in jobs {
                 let name = job.target.name.clone();
                 let step = |s: &str| {
                     if let Ok(mut r) = run.lock() {
                         r.steps.insert(name.clone(), s.to_string());
+                        super::set_slot(&mut r.queue, &name, super::Slot::Active);
                     }
                     ctx.request_repaint();
                 };
+                step("Starting");
                 let rec = update::update_project(&job.tools, git.as_deref(), &name, &job.target.root, job.items, job.mode, tests, &step);
                 notes.push(match &rec.error {
                     Some(e) => format!("{name}: {e}"),
                     None => format!("{name}: {}.", rec.summary()),
                 });
+                let slot = match &rec.error {
+                    Some(e) => super::Slot::Failed(e.clone()),
+                    None if rec.failed() => super::Slot::Failed(rec.summary()),
+                    None => super::Slot::Done(rec.summary()),
+                };
                 if let Ok(mut l) = runs.lock() {
                     l.push(rec);
                     update::save_runs(&l);
                 }
+                if let Ok(mut r) = run.lock() {
+                    r.steps.remove(&name);
+                    super::set_slot(&mut r.queue, &name, slot);
+                }
+                ctx.request_repaint();
                 done.push(job.target);
             }
             let _ = audit_now(&done, &audits, &cache, &run, &ctx);
             if let Ok(mut r) = run.lock() {
-                *r = Run { finished: Some(format!("Package update finished. {}", notes.join(" "))), ..Default::default() };
+                let queue = std::mem::take(&mut r.queue);
+                *r = Run { finished: Some(format!("Package update finished. {}", notes.join(" "))), queue, ..Default::default() };
             }
             ctx.request_repaint();
         });

@@ -110,6 +110,35 @@ impl AuditCancel {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum Slot {
+    Waiting,
+    Active,
+    Done(String),
+    Failed(String),
+    Skipped(String),
+}
+
+pub type Queue = Vec<(String, Slot)>;
+
+pub fn set_slot(queue: &mut Queue, name: &str, slot: Slot) {
+    if let Some(e) = queue.iter_mut().find(|(n, _)| n == name) {
+        e.1 = slot;
+    }
+}
+
+pub fn lanes<J>(jobs: Vec<J>, root: impl Fn(&J) -> &Path) -> Vec<Vec<J>> {
+    let mut lanes: Vec<(Option<PathBuf>, Vec<J>)> = Vec::new();
+    for job in jobs {
+        let repo = root(&job).ancestors().find(|d| d.join(".git").exists()).map(Path::to_path_buf);
+        match lanes.iter_mut().find(|(r, _)| repo.is_some() && *r == repo) {
+            Some((_, l)) => l.push(job),
+            None => lanes.push((repo, vec![job])),
+        }
+    }
+    lanes.into_iter().map(|(_, l)| l).collect()
+}
+
 /// The single-project filter wins over ticks kept from the all-projects view.
 pub fn audit_targets<'a>(projects: impl Iterator<Item = (usize, &'a str)>, filter: Option<&str>, checked: &std::collections::HashSet<String>) -> Vec<usize> {
     projects
@@ -132,5 +161,18 @@ mod scope_tests {
         assert_eq!(audit_targets(projects.into_iter(), None, &checked), [4]);
         assert!(audit_targets(projects.into_iter(), Some("removed"), &checked).is_empty());
         assert_eq!(audit_targets(projects.into_iter(), None, &Default::default()), [0, 3, 4]);
+    }
+
+    #[test]
+    fn sites_in_one_repository_share_a_lane() {
+        let base = std::env::temp_dir().join(format!("localwi-lanes-{}", std::process::id()));
+        let mono = base.join("mono");
+        for d in [mono.join(".git"), mono.join("a"), mono.join("b"), base.join("solo")] {
+            fs::create_dir_all(&d).unwrap();
+        }
+        let jobs = vec![mono.join("a"), base.join("solo"), mono.join("b")];
+        let lanes = lanes(jobs, |p| p.as_path());
+        let _ = fs::remove_dir_all(&base);
+        assert_eq!(lanes, vec![vec![mono.join("a"), mono.join("b")], vec![base.join("solo")]]);
     }
 }

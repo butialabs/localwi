@@ -112,20 +112,27 @@ impl App {
             Eco::Npm => npm_ok,
         };
         let mut jobs = Vec::new();
+        let mut skipped: Vec<(String, String)> = Vec::new();
+        let whole = !all_in.is_empty();
         for i in self.sec_projects() {
             let name = self.msites[i].name.clone();
-            let whole = !all_in.is_empty();
-            let skip = if whole { !all_in.contains(&name) } else { self.sec.project_filter.as_ref().is_some_and(|o| o != &name) };
-            if skip {
+            let asked = if whole { all_in.contains(&name) } else { self.sec.picks.iter().any(|p| p.0 == name) };
+            if !asked {
                 continue;
             }
-            let Some(a) = audits.get(&name) else { continue };
+            let Some(a) = audits.get(&name) else {
+                skipped.push((name, crate::i18n::trs("not audited yet").into()));
+                continue;
+            };
             let items = if whole {
                 sec::items_for_all(&name, a, &cache, self.sec.direct_only, self.sec.show_major, &can_update)
             } else {
                 sec::items_for(&self.sec.picks, &name, a, &cache)
             };
             if items.is_empty() {
+                let why =
+                    if whole { crate::i18n::trs("nothing to update") } else { crate::i18n::trs("the selected updates are no longer offered; audit again") };
+                skipped.push((name, why.into()));
                 continue;
             }
             let target = self.sec_target(i);
@@ -133,6 +140,10 @@ impl App {
             jobs.push(sec::Job { target, items, mode, tools: self.sec_tools(i) });
         }
         if jobs.is_empty() {
+            if !skipped.is_empty() {
+                let list: Vec<String> = skipped.iter().map(|(n, why)| format!("{n}: {}", crate::i18n::tr(why))).collect();
+                self.notify_error(crate::trf!("Nothing was updated. {list}", list = list.join("; ")));
+            }
             return;
         }
         let n: usize = jobs.iter().map(|j| j.items.len()).sum();
@@ -143,7 +154,7 @@ impl App {
             }
         }
         let git = crate::git::git_bin(&self.settings.root);
-        self.sec.update(jobs, git, self.sec.run_tests, self.ctx.clone());
+        self.sec.update(jobs, skipped, git, self.sec.run_tests, self.ctx.clone());
     }
 
     fn start_sec_rollback(&mut self, project: &str, id: &str) {
@@ -180,7 +191,8 @@ impl App {
         if self.sec.project_filter.as_ref().is_some_and(|p| !projects.iter().any(|i| &self.msites[*i].name == p)) {
             self.sec.project_filter = None;
         }
-        let picked = self.sec.picks.iter().filter(|p| self.sec.project_filter.as_ref().is_none_or(|s| *s == p.0)).count();
+        let screen = (self.sec.tab, self.sec.project_filter.clone());
+        let picked = self.sec.picks.len();
         let audits = self.sec.audits.lock().map(|m| m.clone()).unwrap_or_default();
         let cache = self.sec.cache.lock().map(|c| c.clone()).unwrap_or_default();
         let run = self.sec.run.lock().map(|r| r.clone()).unwrap_or_default();
@@ -195,60 +207,34 @@ impl App {
             Eco::Npm => npm_ok,
         };
         let composer_job = self.tool_jobs.lock().ok().and_then(|j| j.get(&Tool::Composer).cloned());
-        let chosen = self.sec.project_filter.clone();
-        let bulk = chosen
-            .as_ref()
-            .and_then(|p| audits.get(p).map(|a| sec::items_for_all(p, a, &cache, self.sec.direct_only, self.sec.show_major, &can_update).len()))
-            .unwrap_or(0);
-        // Projects ticked in the Projects tab, and everything they can update.
-        let mut chosen_list: Vec<String> = self.sec.chosen.iter().cloned().collect();
-        chosen_list.sort();
-        let chosen_bulk: usize = chosen_list
-            .iter()
-            .filter_map(|p| audits.get(p).map(|a| sec::items_for_all(p, a, &cache, self.sec.direct_only, self.sec.show_major, &can_update).len()))
-            .sum();
+        let on_projects = self.sec.tab == Tab::Projects;
+        let ticked = if on_projects { self.sec.chosen.len() } else { 0 };
         let mut acts = Acts::default();
         page_header(ui, "Security Audit", Some("Composer and NPM packages in every project: known vulnerabilities and newer releases."), |ui| {
             let audit_label = if running {
                 "Working...".to_string()
-            } else if let Some(name) = &chosen {
+            } else if let Some(name) = &self.sec.project_filter {
                 crate::trf!("Audit {name}", name)
-            } else if chosen_list.is_empty() {
-                crate::i18n::trs("Audit all").to_string()
+            } else if ticked > 0 {
+                crate::trf!("Audit selected ({n})", n = ticked)
             } else {
-                crate::trf!("Audit selected ({n})", n = chosen_list.len())
+                crate::i18n::trs("Audit all").to_string()
             };
             if let Some(cancel) = &run.cancel {
                 cancel.button(ui);
             } else if ui::button(ui, &audit_label, ui::Kind::Primary, !running && !projects.is_empty())
-                .on_hover_text(crate::i18n::tr("Audits the filtered project, the checked ones, or all."))
+                .on_hover_text(crate::i18n::tr("Audits the filtered project, the ticked ones, or all."))
                 .clicked()
             {
                 acts.audit_all = true;
             }
-            let label = if picked > 0 { crate::trf!("Update selected ({picked})", picked) } else { crate::i18n::tr("Update selected") };
-            if ui::button(ui, &label, ui::Kind::Secondary, !running && picked > 0)
-                .on_hover_text(crate::i18n::tr("Updates the ticked packages one at a time, project by project, with Composer or npm."))
-                .clicked()
-            {
-                acts.update = true;
-            }
-            if let Some(p) = &chosen {
-                let label = crate::trf!("Update all in {p} ({bulk})", p, bulk);
-                if ui::button(ui, &label, ui::Kind::Secondary, !running && bulk > 0)
-                    .on_hover_text(crate::i18n::tr("All security fixes, plus the updates the switches above allow."))
+            if matches!(self.sec.tab, Tab::Security | Tab::Updates) {
+                let label = if picked > 0 { crate::trf!("Update selected ({picked})", picked) } else { crate::i18n::tr("Update selected") };
+                if ui::button(ui, &label, ui::Kind::Secondary, !running && picked > 0)
+                    .on_hover_text(crate::i18n::tr("Updates the ticked packages one at a time, project by project, with Composer or npm."))
                     .clicked()
                 {
-                    acts.update_projects = vec![p.clone()];
-                }
-            }
-            if !chosen_list.is_empty() {
-                let label = crate::trf!("Update all in {projects} project(s) ({n})", projects = chosen_list.len(), n = chosen_bulk);
-                if ui::button(ui, &label, ui::Kind::Secondary, !running && chosen_bulk > 0)
-                    .on_hover_text(crate::i18n::tr("Updates the ticked projects one by one: all security fixes, plus the updates the switches above allow."))
-                    .clicked()
-                {
-                    acts.update_projects = chosen_list.clone();
+                    acts.update = true;
                 }
             }
         });
@@ -290,7 +276,14 @@ impl App {
                 ui.add_space(ui::S4);
             }
 
-            if running {
+            if !run.queue.is_empty() {
+                if ui::work_queue(ui, &run.queue, |n| run.steps.get(n).cloned(), running) {
+                    if let Ok(mut r) = self.sec.run.lock() {
+                        r.queue.clear();
+                    }
+                }
+                ui.add_space(ui::S4);
+            } else if running {
                 ui::card(ui, |ui| {
                     ui::section(ui, "Working");
                     let mut steps: Vec<(&String, &String)> = run.steps.iter().collect();
@@ -326,7 +319,7 @@ impl App {
             );
             self.sec.tab = tab;
             match tab {
-                Tab::Projects => self.sec_projects_tab(ui, &projects, &audits, &cache, &run, &runs, running, &mut acts),
+                Tab::Projects => self.sec_projects_tab(ui, &projects, &audits, &cache, &run, &runs, running, &can_update, &mut acts),
                 Tab::Security => self.sec_vulns_tab(ui, &names, &audits, &cache, &can_update),
                 Tab::Updates => self.sec_updates_tab(ui, &names, &audits, &cache, &can_update),
                 Tab::History => self.sec_history_tab(ui, &runs, running),
@@ -338,15 +331,20 @@ impl App {
         });
 
         self.sec_rollback_confirm(ui.ctx(), &runs, &mut acts);
+        if screen != (self.sec.tab, self.sec.project_filter.clone()) {
+            self.sec.picks.clear();
+            self.sec.open_run = None;
+        }
 
         if acts.install_composer {
             self.install_tool(Tool::Composer);
         }
         if acts.audit_all {
+            let none = HashSet::new();
             self.start_sec_audit(crate::modules::audit_targets(
                 projects.iter().map(|&i| (i, self.msites[i].name.as_str())),
                 self.sec.project_filter.as_deref(),
-                &self.sec.chosen,
+                if on_projects { &self.sec.chosen } else { &none },
             ));
         }
         if let Some(i) = acts.audit_one {
@@ -365,9 +363,12 @@ impl App {
 
     fn sec_options(&mut self, ui: &mut egui::Ui, names: &[String]) {
         let sw = |ui: &mut egui::Ui, on: &mut bool, text: &str, tip: &str| {
-            if ui::toggle(ui, *on).on_hover_text(crate::i18n::tr(tip)).clicked() {
+            let resp = ui::toggle(ui, *on).on_hover_text(crate::i18n::tr(tip));
+            if resp.clicked() {
                 *on = !*on;
             }
+            let name = crate::i18n::tr(text);
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, *on, &name));
             ui.label(ui::muted(text)).on_hover_text(crate::i18n::tr(tip));
             ui.add_space(ui::S4);
         };
@@ -441,24 +442,41 @@ impl App {
         run: &sec::Run,
         runs: &[RunRecord],
         running: bool,
+        can_update: &dyn Fn(Eco) -> bool,
         acts: &mut Acts,
     ) {
         let only = self.sec.project_filter.clone();
         let rows: Vec<usize> = projects.iter().copied().filter(|i| only.as_ref().is_none_or(|p| &self.msites[*i].name == p)).collect();
         let keys: Vec<String> = rows.iter().map(|i| self.msites[*i].name.clone()).collect();
+        let ticked: Vec<String> = keys.iter().filter(|k| self.sec.chosen.contains(*k)).cloned().collect();
+        let bulk: usize = ticked
+            .iter()
+            .filter_map(|p| audits.get(p).map(|a| sec::items_for_all(p, a, cache, self.sec.direct_only, self.sec.show_major, can_update).len()))
+            .sum();
         ui.horizontal(|ui| {
-            let n = self.sec.chosen.len();
+            let n = ticked.len();
             ui.label(ui::muted(if n > 0 {
                 crate::trf!("{n} project(s) selected: Audit and Update all work on these.", n)
             } else {
                 crate::i18n::trs("Tick projects to audit or update only them.").to_string()
             }));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui::select_all(ui, &mut self.sec.chosen, &keys, crate::i18n::trs("Select every project"))
-            });
+            if n > 0 {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let label = crate::trf!("Update all in {projects} project(s) ({n})", projects = n, n = bulk);
+                    if ui::button(ui, &label, ui::Kind::Secondary, !running && bulk > 0)
+                        .on_hover_text(crate::i18n::tr(
+                            "Updates the ticked projects one by one: all security fixes, plus the updates the switches above allow.",
+                        ))
+                        .clicked()
+                    {
+                        acts.update_projects = ticked.clone();
+                    }
+                });
+            }
         });
         ui.add_space(ui::S2);
-        ui::table(
+        let head = ui::HeadPick::of(&self.sec.chosen, &keys, crate::i18n::trs("Select every project"));
+        let toggled = ui::pick_table(
             ui,
             &[
                 ui::col("", 0.4).min_w(44.0),
@@ -471,11 +489,12 @@ impl App {
             ],
             rows.len(),
             56.0,
+            head,
             |ui, r, c| {
                 let s = &self.msites[rows[r]];
                 let a = audits.get(&s.name);
                 match c {
-                    0 => ui::pick_box(ui, &mut self.sec.chosen, &s.name),
+                    0 => ui::pick_box(ui, &mut self.sec.chosen, &s.name, &s.name),
                     1 => ui::stacked(ui, |ui| {
                         ui.label(RichText::new(&s.name).family(ui::semibold()));
                         ui.add(egui::Label::new(ui::small_muted(&s.root)).truncate());
@@ -557,6 +576,9 @@ impl App {
                 }
             },
         );
+        if toggled {
+            ui::toggle_all(&mut self.sec.chosen, &keys);
+        }
     }
 
     fn sec_vulns_tab(&mut self, ui: &mut egui::Ui, names: &[String], audits: &HashMap<String, ProjectAudit>, cache: &Cache, can_update: &dyn Fn(Eco) -> bool) {
@@ -581,26 +603,22 @@ impl App {
         keys.sort();
         keys.dedup();
         ui::hidden_selection(ui, &self.sec.picks, &keys, |p| only.as_ref().is_none_or(|s| s == &p.0));
-        ui.horizontal(|ui| {
-            ui.label(ui::muted(if rows.is_empty() {
-                if only.is_none() && sev == sec::SeverityFilter::All {
-                    crate::i18n::trs("No installed package has a known vulnerability.").to_string()
-                } else {
-                    crate::i18n::trs("Nothing matches this filter.").to_string()
-                }
+        ui.label(ui::muted(if rows.is_empty() {
+            if only.is_none() && sev == sec::SeverityFilter::All {
+                crate::i18n::trs("No installed package has a known vulnerability.").to_string()
             } else {
-                crate::trf!("{n} vulnerabilit(ies) in {packages} package(s) with a fix", n = rows.len(), packages = keys.len())
-            }));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui::select_all(ui, &mut self.sec.picks, &keys, crate::i18n::trs("Select every fix"))
-            });
-        });
+                crate::i18n::trs("Nothing matches this filter.").to_string()
+            }
+        } else {
+            crate::trf!("{n} vulnerabilit(ies) in {packages} package(s) with a fix", n = rows.len(), packages = keys.len())
+        }));
         ui.add_space(ui::S2);
         if rows.is_empty() {
             return;
         }
         let mut open: Option<String> = None;
-        ui::table(
+        let head = ui::HeadPick::of(&self.sec.picks, &keys, crate::i18n::trs("Select every fix"));
+        let toggled = ui::pick_table(
             ui,
             &[
                 ui::col("", 0.4).min_w(44.0),
@@ -614,12 +632,14 @@ impl App {
             ],
             rows.len(),
             56.0,
+            head,
             |ui, r, c| {
                 let row = &rows[r];
                 match c {
                     0 => {
                         if row.fixed.is_some() && can_update(row.eco) {
-                            ui::pick_box(ui, &mut self.sec.picks, &(row.project.clone(), row.eco, row.name.clone()));
+                            let label = crate::trf!("{package} in {project}", package = row.name, project = row.project);
+                            ui::pick_box(ui, &mut self.sec.picks, &(row.project.clone(), row.eco, row.name.clone()), &label);
                         }
                     }
                     1 => ui::stacked(ui, |ui| {
@@ -655,13 +675,18 @@ impl App {
                         });
                     }
                     _ => {
-                        if ui::secondary(ui, "Details").clicked() {
-                            open = Some(row.advisory.link());
+                        // Opens the advisory in the browser, not a screen here.
+                        let link = row.advisory.link();
+                        if ui::secondary(ui, "Advisory").on_hover_text(&link).clicked() {
+                            open = Some(link);
                         }
                     }
                 }
             },
         );
+        if toggled {
+            ui::toggle_all(&mut self.sec.picks, &keys);
+        }
         if let Some(u) = open {
             services::open_url(&u);
         }
@@ -692,25 +717,21 @@ impl App {
         rows.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.project.cmp(&b.project)));
         let keys: Vec<Pick> = rows.iter().filter(|r| can_update(r.eco)).map(|r| (r.project.clone(), r.eco, r.name.clone())).collect();
         ui::hidden_selection(ui, &self.sec.picks, &keys, |p| only.as_ref().is_none_or(|s| s == &p.0));
-        ui.horizontal(|ui| {
-            ui.label(ui::muted(if rows.is_empty() {
-                if only.is_some() {
-                    crate::i18n::trs("Nothing matches this filter.").to_string()
-                } else {
-                    crate::i18n::trs("Every package is up to date.").to_string()
-                }
+        ui.label(ui::muted(if rows.is_empty() {
+            if only.is_some() {
+                crate::i18n::trs("Nothing matches this filter.").to_string()
             } else {
-                crate::trf!("{can} update(s) available", can = rows.len())
-            }));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui::select_all(ui, &mut self.sec.picks, &keys, crate::i18n::trs("Select every update"))
-            });
-        });
+                crate::i18n::trs("Every package is up to date.").to_string()
+            }
+        } else {
+            crate::trf!("{can} update(s) available", can = rows.len())
+        }));
         ui.add_space(ui::S2);
         if rows.is_empty() {
             return;
         }
-        ui::table(
+        let head = ui::HeadPick::of(&self.sec.picks, &keys, crate::i18n::trs("Select every update"));
+        let toggled = ui::pick_table(
             ui,
             &[
                 ui::col("", 0.4).min_w(44.0),
@@ -723,12 +744,14 @@ impl App {
             ],
             rows.len(),
             52.0,
+            head,
             |ui, r, c| {
                 let row = &rows[r];
                 match c {
                     0 => {
                         if can_update(row.eco) {
-                            ui::pick_box(ui, &mut self.sec.picks, &(row.project.clone(), row.eco, row.name.clone()));
+                            let label = crate::trf!("{package} in {project}", package = row.name, project = row.project);
+                            ui::pick_box(ui, &mut self.sec.picks, &(row.project.clone(), row.eco, row.name.clone()), &label);
                         }
                     }
                     1 => {
@@ -762,6 +785,9 @@ impl App {
                 }
             },
         );
+        if toggled {
+            ui::toggle_all(&mut self.sec.picks, &keys);
+        }
         ui.add_space(ui::S2);
         ui.label(ui::small_muted(
             "Composer stays within the project's constraint and changes composer.json only when needed. npm writes the new version to package.json.",

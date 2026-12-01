@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use audit::{CompKind, Component, SiteAudit};
 use status::Status;
-use update::{GitMode, Item, ItemKind, RunRecord};
+use update::{GitMode, Item, ItemKind, ItemStatus, RunRecord};
 use upstream::{Cache, Need};
 
 #[derive(Clone, Debug)]
@@ -33,6 +33,8 @@ pub struct Run {
     pub steps: HashMap<String, String>,
     /// "Checking wordpress.org..." after the sites.
     pub phase: String,
+    /// Updates: every site of the run, in order.
+    pub queue: super::Queue,
     /// Taken by the app for a toast.
     pub finished: Option<String>,
 }
@@ -51,6 +53,8 @@ pub struct Module {
     pub picks: HashSet<(String, ItemKind, String)>,
     /// Sites ticked in the Sites tab.
     pub chosen: HashSet<String>,
+    /// Plugins and themes (slugs) opened into one line per site.
+    pub open_groups: HashSet<String>,
     pub git_mode: GitMode,
     pub tab: Tab,
     /// None: every site.
@@ -137,6 +141,7 @@ impl Module {
             runs: Arc::new(Mutex::new(update::load_runs())),
             picks: HashSet::new(),
             chosen: HashSet::new(),
+            open_groups: HashSet::new(),
             git_mode: GitMode::None,
             tab: Tab::Sites,
             site_filter: None,
@@ -160,61 +165,79 @@ impl Module {
         }
     }
 
-    /// Two sites at a time; each is audited again after.
-    pub fn update(&self, jobs: Vec<Job>, wp: wpcli::Wp, git: Option<PathBuf>, integrity: bool, ctx: eframe::egui::Context) {
+    pub fn update(&self, jobs: Vec<Job>, skipped: Vec<(String, String)>, wp: wpcli::Wp, git: Option<PathBuf>, integrity: bool, ctx: eframe::egui::Context) {
         if jobs.is_empty() || !self.begin() {
             return;
         }
+        let mut queue: super::Queue = jobs.iter().map(|j| (j.target.name.clone(), super::Slot::Waiting)).collect();
+        queue.extend(skipped.into_iter().map(|(n, why)| (n, super::Slot::Skipped(why))));
+        if let Ok(mut r) = self.run.lock() {
+            r.queue = queue;
+        }
         let (audits, runs, run) = (self.audits.clone(), self.runs.clone(), self.run.clone());
         std::thread::spawn(move || {
-            let queue = Arc::new(Mutex::new(jobs));
+            let mut lanes = super::lanes(jobs, |j: &Job| j.target.root.as_path());
+            lanes.reverse();
+            let lanes = Arc::new(Mutex::new(lanes));
             let notes = Arc::new(Mutex::new(Vec::<String>::new()));
             std::thread::scope(|sc| {
                 for _ in 0..2 {
-                    let (queue, audits, runs, run, notes, wp, git, ctx) =
-                        (queue.clone(), audits.clone(), runs.clone(), run.clone(), notes.clone(), wp.clone(), git.clone(), ctx.clone());
+                    let (lanes, audits, runs, run, notes, wp, git, ctx) =
+                        (lanes.clone(), audits.clone(), runs.clone(), run.clone(), notes.clone(), wp.clone(), git.clone(), ctx.clone());
                     sc.spawn(move || {
-                        while let Some(job) = queue.lock().ok().and_then(|mut q| q.pop()) {
-                            let name = job.target.name.clone();
-                            let step = |s: &str| {
+                        while let Some(lane) = lanes.lock().ok().and_then(|mut q| q.pop()) {
+                            for job in lane {
+                                let name = job.target.name.clone();
+                                let step = |s: &str| {
+                                    if let Ok(mut r) = run.lock() {
+                                        r.steps.insert(name.clone(), s.to_string());
+                                        super::set_slot(&mut r.queue, &name, super::Slot::Active);
+                                    }
+                                    ctx.request_repaint();
+                                };
+                                step("Starting");
+                                let wp = wp.for_site(&job.target);
+                                let rec = update::update_site(&wp, git.as_deref(), &job.target, job.items, job.mode, &step);
+                                let bad = rec.broke_site() || rec.error.is_some() || rec.count(ItemStatus::Failed) > 0;
+                                let note = if rec.broke_site() {
+                                    format!("{name} stopped answering after the update: roll it back in History.")
+                                } else if let Some(e) = &rec.error {
+                                    format!("{name}: {e}")
+                                } else {
+                                    format!("{name}: {}.", rec.summary())
+                                };
+                                let slot = match &rec.error {
+                                    Some(e) => super::Slot::Failed(e.clone()),
+                                    None if bad => super::Slot::Failed(rec.summary()),
+                                    None => super::Slot::Done(rec.summary()),
+                                };
+                                if let Ok(mut n) = notes.lock() {
+                                    n.push(note);
+                                }
+                                if let Ok(mut l) = runs.lock() {
+                                    l.push(rec);
+                                    update::save_runs(&l);
+                                }
+                                step("Auditing again");
+                                let a = audit::audit_site(Some(&wp), &job.target.root, job.target.web.as_ref(), integrity, &step);
+                                if let Ok(mut m) = audits.lock() {
+                                    m.insert(name.clone(), a);
+                                    save_audits(&m);
+                                }
                                 if let Ok(mut r) = run.lock() {
-                                    r.steps.insert(name.clone(), s.to_string());
+                                    r.steps.remove(&name);
+                                    super::set_slot(&mut r.queue, &name, slot);
                                 }
                                 ctx.request_repaint();
-                            };
-                            let wp = wp.for_site(&job.target);
-                            let rec = update::update_site(&wp, git.as_deref(), &job.target, job.items, job.mode, &step);
-                            let note = if rec.broke_site() {
-                                format!("{name} stopped answering after the update: roll it back in History.")
-                            } else if let Some(e) = &rec.error {
-                                format!("{name}: {e}")
-                            } else {
-                                format!("{name}: {}.", rec.summary())
-                            };
-                            if let Ok(mut n) = notes.lock() {
-                                n.push(note);
                             }
-                            if let Ok(mut l) = runs.lock() {
-                                l.push(rec);
-                                update::save_runs(&l);
-                            }
-                            step("Auditing again");
-                            let a = audit::audit_site(Some(&wp), &job.target.root, job.target.web.as_ref(), integrity, &step);
-                            if let Ok(mut m) = audits.lock() {
-                                m.insert(name.clone(), a);
-                                save_audits(&m);
-                            }
-                            if let Ok(mut r) = run.lock() {
-                                r.steps.remove(&name);
-                            }
-                            ctx.request_repaint();
                         }
                     });
                 }
             });
             let notes = notes.lock().map(|n| n.join(" ")).unwrap_or_default();
             if let Ok(mut r) = run.lock() {
-                *r = Run { finished: Some(format!("Update finished. {notes}")), ..Default::default() };
+                let queue = std::mem::take(&mut r.queue);
+                *r = Run { finished: Some(format!("Update finished. {notes}")), queue, ..Default::default() };
             }
             ctx.request_repaint();
         });

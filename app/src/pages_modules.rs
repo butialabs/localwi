@@ -128,6 +128,72 @@ fn comp_rows(audits: &HashMap<String, SiteAudit>, cache: &Cache, sites: &[String
     rows
 }
 
+struct CompGroup<'a> {
+    slug: String,
+    label: String,
+    rows: Vec<&'a CompRow>,
+}
+
+#[derive(Clone, Copy)]
+enum Line {
+    Group(usize),
+    /// (group, row in it)
+    Site(usize, usize),
+}
+
+fn comp_groups(rows: &[CompRow]) -> Vec<CompGroup<'_>> {
+    let mut groups: Vec<CompGroup> = Vec::new();
+    for r in rows {
+        match groups.iter_mut().find(|g| g.slug == r.slug) {
+            Some(g) => g.rows.push(r),
+            None => groups.push(CompGroup { slug: r.slug.clone(), label: r.name.clone(), rows: vec![r] }),
+        }
+    }
+    for g in &mut groups {
+        g.rows.sort_by(|a, b| a.site.cmp(&b.site));
+    }
+    let dup: HashSet<String> = {
+        let mut seen = HashSet::new();
+        groups.iter().filter(|g| !seen.insert(g.label.to_lowercase())).map(|g| g.label.to_lowercase()).collect()
+    };
+    for g in &mut groups {
+        if dup.contains(&g.label.to_lowercase()) {
+            g.label = format!("{} ({})", g.label, g.slug);
+        }
+    }
+    groups.sort_by_key(|g| g.label.to_lowercase());
+    groups
+}
+
+fn status_rank(st: Status) -> u8 {
+    match st {
+        Status::UpToDate => 0,
+        Status::Unknown => 1,
+        Status::OutdatedMinor => 2,
+        _ => 3,
+    }
+}
+
+fn comp_cells(ui: &mut egui::Ui, row: &CompRow, c: usize) {
+    match c {
+        2 => {
+            ui::lines(ui, row.site.as_str(), 2);
+        }
+        3 => {
+            ui::lines(ui, row.version.as_str(), 2);
+        }
+        4 => {
+            ui.label(&row.latest);
+        }
+        5 => {
+            ui::lines(ui, RichText::new(row.status.label()).color(status_color(row.status)), 2);
+        }
+        _ => {
+            ui.label(if row.vulns > 0 { RichText::new(row.vulns.to_string()).color(ui::pal().danger) } else { ui::muted("0") });
+        }
+    }
+}
+
 #[derive(Default)]
 struct WpActs {
     audit_all: bool,
@@ -197,19 +263,30 @@ impl App {
         let audits = self.wp.audits.lock().map(|m| m.clone()).unwrap_or_default();
         let cache = self.wp.cache.lock().map(|c| c.clone()).unwrap_or_default();
         let mut jobs = Vec::new();
+        let mut skipped: Vec<(String, String)> = Vec::new();
+        let whole = !all_in.is_empty();
         for i in self.wp_projects() {
             let name = self.msites[i].name.clone();
-            let whole = !all_in.is_empty();
-            let skip = if whole { !all_in.contains(&name) } else { self.wp.site_filter.as_ref().is_some_and(|o| o != &name) };
-            if skip {
+            let asked = if whole { all_in.contains(&name) } else { self.wp.picks.iter().any(|p| p.0 == name) };
+            if !asked {
                 continue;
             }
-            let Some(a) = audits.get(&name) else { continue };
+            let Some(a) = audits.get(&name) else {
+                skipped.push((name, crate::i18n::trs("not audited yet").into()));
+                continue;
+            };
+            if a.method != "wp-cli" {
+                skipped.push((name, crate::i18n::trs("read from its files only; start MySQL and audit again").into()));
+                continue;
+            }
             let items: Vec<_> = match whole {
                 true => wpm::updatable(a, &cache),
                 false => wpm::updatable(a, &cache).into_iter().filter(|it| self.wp.picks.contains(&(name.clone(), it.kind, it.slug.clone()))).collect(),
             };
             if items.is_empty() {
+                let why =
+                    if whole { crate::i18n::trs("nothing to update") } else { crate::i18n::trs("the selected updates are no longer offered; audit again") };
+                skipped.push((name, why.into()));
                 continue;
             }
             let target = self.wp_target(i);
@@ -217,6 +294,10 @@ impl App {
             jobs.push(wpm::Job { target, items, mode });
         }
         if jobs.is_empty() {
+            if !skipped.is_empty() {
+                let list: Vec<String> = skipped.iter().map(|(n, why)| format!("{n}: {}", crate::i18n::tr(why))).collect();
+                self.notify_error(crate::trf!("Nothing was updated. {list}", list = list.join("; ")));
+            }
             return;
         }
         let n: usize = jobs.iter().map(|j| j.items.len()).sum();
@@ -227,7 +308,7 @@ impl App {
             }
         }
         let git = crate::git::git_bin(&self.settings.root);
-        self.wp.update(jobs, wp, git, self.wp.integrity, self.ctx.clone());
+        self.wp.update(jobs, skipped, wp, git, self.wp.integrity, self.ctx.clone());
     }
 
     fn start_wp_rollback(&mut self, site: &str, id: &str) {
@@ -314,58 +395,44 @@ impl App {
         if self.wp.site_filter.as_ref().is_some_and(|s| !projects.iter().any(|i| &self.msites[*i].name == s)) {
             self.wp.site_filter = None;
         }
-        let picked = self.wp.picks.iter().filter(|p| self.wp.site_filter.as_ref().is_none_or(|s| *s == p.0)).count();
+        if self.wp.selected.as_ref().is_some_and(|s| !projects.iter().any(|i| &self.msites[*i].name == s)) {
+            self.wp.selected = None;
+        }
+        let screen = (self.wp.tab, self.wp.selected.clone(), self.wp.site_filter.clone());
+        let picked = self.wp.picks.len();
         let audits = self.wp.audits.lock().map(|m| m.clone()).unwrap_or_default();
         let cache = self.wp.cache.lock().map(|c| c.clone()).unwrap_or_default();
-        let chosen = self.wp.site_filter.clone();
-        let bulk = chosen.as_ref().and_then(|s| audits.get(s)).map(|a| wpm::updatable(a, &cache).len()).unwrap_or(0);
-        // Sites ticked in the Sites tab, and everything they can update.
-        let mut chosen_list: Vec<String> = self.wp.chosen.iter().cloned().collect();
-        chosen_list.sort();
-        let chosen_bulk: usize = chosen_list.iter().filter_map(|s| audits.get(s)).map(|a| wpm::updatable(a, &cache).len()).sum();
+        let details = self.wp.selected.clone();
+        let on_sites = details.is_none() && self.wp.tab == Tab::Sites;
+        // Sites ticked in the Sites tab count only there.
+        let ticked = if on_sites { self.wp.chosen.len() } else { 0 };
         let run = self.wp.run.lock().map(|r| r.clone()).unwrap_or_default();
         let mut acts = WpActs::default();
         page_header(ui, "WordPress", Some("Every WordPress project, audited and updated at once."), |ui| {
             let audit_label = if running {
                 "Working...".to_string()
-            } else if let Some(name) = &chosen {
+            } else if let Some(name) = details.as_ref().or(self.wp.site_filter.as_ref()) {
                 crate::trf!("Audit {name}", name)
-            } else if chosen_list.is_empty() {
-                crate::i18n::trs("Audit all").to_string()
+            } else if ticked > 0 {
+                crate::trf!("Audit selected ({n})", n = ticked)
             } else {
-                crate::trf!("Audit selected ({n})", n = chosen_list.len())
+                crate::i18n::trs("Audit all").to_string()
             };
             if let Some(cancel) = &run.cancel {
                 cancel.button(ui);
             } else if ui::button(ui, &audit_label, ui::Kind::Primary, !running && !projects.is_empty())
-                .on_hover_text(crate::i18n::tr("Audits the filtered site, the checked ones, or all."))
+                .on_hover_text(crate::i18n::tr("Audits the open or filtered site, the ticked ones, or all."))
                 .clicked()
             {
                 acts.audit_all = true;
             }
-            let label = if picked > 0 { crate::trf!("Update selected ({picked})", picked) } else { crate::i18n::tr("Update selected") };
-            if ui::button(ui, &label, ui::Kind::Secondary, !running && picked > 0)
-                .on_hover_text(crate::i18n::tr("Updates core, plugins and themes one at a time, site by site."))
-                .clicked()
-            {
-                acts.update = true;
-            }
-            if let Some(s) = &chosen {
-                let label = crate::trf!("Update all in {s} ({bulk})", s, bulk);
-                if ui::button(ui, &label, ui::Kind::Secondary, !running && bulk > 0)
-                    .on_hover_text(crate::i18n::tr("Updates everything WP-CLI offers for this site: core, plugins and themes."))
+            if details.is_some() || matches!(self.wp.tab, Tab::Core | Tab::Plugins | Tab::Themes) {
+                let label = if picked > 0 { crate::trf!("Update selected ({picked})", picked) } else { crate::i18n::tr("Update selected") };
+                if ui::button(ui, &label, ui::Kind::Secondary, !running && picked > 0)
+                    .on_hover_text(crate::i18n::tr("Updates the ticked items: two sites at a time, one item at a time on each."))
                     .clicked()
                 {
-                    acts.update_sites = vec![s.clone()];
-                }
-            }
-            if !chosen_list.is_empty() {
-                let label = crate::trf!("Update all in {sites} site(s) ({n})", sites = chosen_list.len(), n = chosen_bulk);
-                if ui::button(ui, &label, ui::Kind::Secondary, !running && chosen_bulk > 0)
-                    .on_hover_text(crate::i18n::tr("Updates core, plugins and themes of the ticked sites, one site at a time."))
-                    .clicked()
-                {
-                    acts.update_sites = chosen_list.clone();
+                    acts.update = true;
                 }
             }
         });
@@ -392,10 +459,6 @@ impl App {
 
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
         let runs = self.wp.runs.lock().map(|r| r.clone()).unwrap_or_default();
-        // A removed or renamed site closes its details.
-        if self.wp.selected.as_ref().is_some_and(|s| !projects.iter().any(|i| &self.msites[*i].name == s)) {
-            self.wp.selected = None;
-        }
 
         ui::page_scroll(ui, "wordpress", |ui| {
             if !wp_cli || !php || (mysql_installed && !mysql_up) || !web_up {
@@ -438,7 +501,14 @@ impl App {
                 ui.add_space(ui::S4);
             }
 
-            if running {
+            if !run.queue.is_empty() {
+                if ui::work_queue(ui, &run.queue, |n| run.steps.get(n).cloned(), running) {
+                    if let Ok(mut r) = self.wp.run.lock() {
+                        r.queue.clear();
+                    }
+                }
+                ui.add_space(ui::S4);
+            } else if running {
                 ui::card(ui, |ui| {
                     ui::section(ui, "Working");
                     let mut steps: Vec<(&String, &String)> = run.steps.iter().collect();
@@ -513,6 +583,10 @@ impl App {
         });
 
         self.wp_rollback_confirm(ui.ctx(), &runs, &mut acts);
+        if screen != (self.wp.tab, self.wp.selected.clone(), self.wp.site_filter.clone()) {
+            self.wp.picks.clear();
+            self.wp.open_run = None;
+        }
 
         if acts.install_cli {
             self.install_tool(Tool::WpCli);
@@ -521,10 +595,11 @@ impl App {
             self.start_service(ServiceKind::MySql);
         }
         if acts.audit_all {
+            let none = HashSet::new();
             self.start_wp_audit(crate::modules::audit_targets(
                 projects.iter().map(|&i| (i, self.msites[i].name.as_str())),
-                self.wp.site_filter.as_deref(),
-                &self.wp.chosen,
+                details.as_deref().or(self.wp.site_filter.as_deref()),
+                if on_sites { &self.wp.chosen } else { &none },
             ));
         }
         if let Some(i) = acts.audit_one {
@@ -543,9 +618,12 @@ impl App {
 
     fn wp_options(&mut self, ui: &mut egui::Ui) {
         let sw = |ui: &mut egui::Ui, on: &mut bool, text: &str, tip: &str| {
-            if ui::toggle(ui, *on).on_hover_text(crate::i18n::tr(tip)).clicked() {
+            let resp = ui::toggle(ui, *on).on_hover_text(crate::i18n::tr(tip));
+            if resp.clicked() {
                 *on = !*on;
             }
+            let name = crate::i18n::tr(text);
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, *on, &name));
             ui.label(ui::muted(text)).on_hover_text(crate::i18n::tr(tip));
             ui.add_space(ui::S4);
         };
@@ -591,19 +669,30 @@ impl App {
         let rows: Vec<usize> = projects.to_vec();
         let mut open: Option<String> = None;
         let keys: Vec<String> = rows.iter().map(|i| self.msites[*i].name.clone()).collect();
+        let ticked: Vec<String> = keys.iter().filter(|k| self.wp.chosen.contains(*k)).cloned().collect();
+        let bulk: usize = ticked.iter().filter_map(|s| audits.get(s)).map(|a| wpm::updatable(a, cache).len()).sum();
         ui.horizontal(|ui| {
-            let n = self.wp.chosen.len();
+            let n = ticked.len();
             ui.label(ui::muted(if n > 0 {
                 crate::trf!("{n} site(s) selected: Audit and Update all work on these.", n)
             } else {
                 crate::i18n::trs("Tick sites to audit or update only them.").to_string()
             }));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui::select_all(ui, &mut self.wp.chosen, &keys, crate::i18n::trs("Select every site"))
-            });
+            if n > 0 {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let label = crate::trf!("Update all in {sites} site(s) ({n})", sites = n, n = bulk);
+                    if ui::button(ui, &label, ui::Kind::Secondary, !running && bulk > 0)
+                        .on_hover_text(crate::i18n::tr("Updates core, plugins and themes of the ticked sites: two sites at a time."))
+                        .clicked()
+                    {
+                        acts.update_sites = ticked.clone();
+                    }
+                });
+            }
         });
         ui.add_space(ui::S2);
-        ui::table(
+        let head = ui::HeadPick::of(&self.wp.chosen, &keys, crate::i18n::trs("Select every site"));
+        let toggled = ui::pick_table(
             ui,
             &[
                 ui::col("", 0.4).min_w(44.0),
@@ -616,11 +705,12 @@ impl App {
             ],
             rows.len(),
             56.0,
+            head,
             |ui, r, c| {
                 let s = &self.msites[rows[r]];
                 let a = audits.get(&s.name);
                 match c {
-                    0 => ui::pick_box(ui, &mut self.wp.chosen, &s.name),
+                    0 => ui::pick_box(ui, &mut self.wp.chosen, &s.name, &s.name),
                     1 => ui::stacked(ui, |ui| {
                         ui.label(RichText::new(&s.name).family(ui::semibold()));
                         ui.label(ui::small_muted(format!("{}{}", s.host, s.url_path)));
@@ -636,13 +726,7 @@ impl App {
                     }),
                     3 => {
                         let n = a.map(|a| wpm::updatable(a, cache).len()).unwrap_or(0);
-                        let picked = self.wp.picks.iter().filter(|p| p.0 == s.name).count();
-                        ui::stacked(ui, |ui| {
-                            ui.label(if n > 0 { RichText::new(n.to_string()).color(ui::pal().warn) } else { ui::muted("-") });
-                            if picked > 0 {
-                                ui.label(ui::small_muted(crate::trf!("{picked} selected", picked)));
-                            }
-                        });
+                        ui.label(if n > 0 { RichText::new(n.to_string()).color(ui::pal().warn) } else { ui::muted("-") });
                     }
                     4 => {
                         if let Some(step) = run.steps.get(&s.name) {
@@ -700,15 +784,17 @@ impl App {
                         if ui::button(ui, "Audit", ui::Kind::Secondary, !running).clicked() {
                             acts.audit_one = Some(rows[r]);
                         }
-                        if a.is_some() && ui::secondary(ui, "Details").clicked() {
+                        if a.is_some() && ui::secondary(ui, "Details").on_hover_text(crate::trf!("Open {site}", site = s.name)).clicked() {
                             open = Some(s.name.clone());
                         }
                     }
                 }
             },
         );
+        if toggled {
+            ui::toggle_all(&mut self.wp.chosen, &keys);
+        }
         if open.is_some() {
-            self.wp.site_filter.clone_from(&open);
             self.wp.selected = open;
         }
     }
@@ -718,9 +804,8 @@ impl App {
     fn wp_site_view(&mut self, ui: &mut egui::Ui, i: usize, audits: &HashMap<String, SiteAudit>, cache: &Cache, today: &str, running: bool, acts: &mut WpActs) {
         let s = self.msites[i].clone();
         ui.horizontal(|ui| {
-            if ui::secondary(ui, "\u{2190} All sites").clicked() {
+            if ui::secondary(ui, "\u{2190} All sites").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape) && !i.modifiers.any()) {
                 self.wp.selected = None;
-                self.wp.site_filter = None;
             }
         });
         ui.add_space(ui::S2);
@@ -748,14 +833,9 @@ impl App {
         ui.add_space(ui::S4);
 
         let items = wpm::updatable(a, cache);
+        let keys: Vec<Pick> = items.iter().map(|it| (s.name.clone(), it.kind, it.slug.clone())).collect();
         ui::card(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui::section(ui, "Updates");
-                let keys: Vec<Pick> = items.iter().map(|it| (s.name.clone(), it.kind, it.slug.clone())).collect();
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui::select_all(ui, &mut self.wp.picks, &keys, crate::i18n::trs("Select all"))
-                });
-            });
+            ui::section(ui, "Updates");
             ui.add_space(ui::S2);
             if items.is_empty() {
                 ui.label(ui::muted(if a.method == "wp-cli" {
@@ -765,15 +845,17 @@ impl App {
                 }));
                 return;
             }
-            ui::table(
+            let head = ui::HeadPick::of(&self.wp.picks, &keys, crate::i18n::trs("Select every update"));
+            let toggled = ui::pick_table(
                 ui,
                 &[ui::col("", 0.4).min_w(44.0), ui::col("Item", 2.6), ui::col("Type", 1.0), ui::col("Installed", 1.1), ui::col("Available", 1.1)],
                 items.len(),
                 52.0,
+                head,
                 |ui, r, c| {
                     let it = &items[r];
                     match c {
-                        0 => ui::pick_box(ui, &mut self.wp.picks, &(s.name.clone(), it.kind, it.slug.clone())),
+                        0 => ui::pick_box(ui, &mut self.wp.picks, &keys[r], &it.display()),
                         1 => {
                             ui::lines(ui, RichText::new(it.display()).family(ui::semibold()), 2);
                         }
@@ -789,6 +871,9 @@ impl App {
                     }
                 },
             );
+            if toggled {
+                ui::toggle_all(&mut self.wp.picks, &keys);
+            }
         });
         ui.add_space(ui::S4);
 
@@ -947,21 +1032,13 @@ impl App {
         let outdated_n = rows.iter().filter(|r| outdated(r.status)).count();
         let locked = rows.iter().filter(|r| r.files_only && outdated(r.status)).count();
         files_only_notice(ui, locked, running, need_mysql, acts);
-        ui.horizontal(|ui| {
-            ui.label(ui::muted(if rows.is_empty() {
-                crate::i18n::trs("No matching core versions.").to_string()
-            } else {
-                update_count(outdated_n, keys.len())
-            }));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui::select_all(ui, &mut self.wp.picks, &keys, crate::i18n::trs("Select every update"))
-            });
-        });
+        ui.label(ui::muted(if rows.is_empty() { crate::i18n::trs("No matching core versions.").to_string() } else { update_count(outdated_n, keys.len()) }));
         ui.add_space(ui::S2);
         if rows.is_empty() {
             return;
         }
-        ui::table(
+        let head = ui::HeadPick::of(&self.wp.picks, &keys, crate::i18n::trs("Select every update"));
+        let toggled = ui::pick_table(
             ui,
             &[
                 ui::col("", 0.4).min_w(44.0),
@@ -974,12 +1051,13 @@ impl App {
             ],
             rows.len(),
             52.0,
+            head,
             |ui, r, c| {
                 let row = &rows[r];
                 match c {
                     0 => {
                         if let Some(slug) = &row.pick {
-                            ui::pick_box(ui, &mut self.wp.picks, &(row.site.clone(), ItemKind::Core, slug.clone()));
+                            ui::pick_box(ui, &mut self.wp.picks, &(row.site.clone(), ItemKind::Core, slug.clone()), &row.site);
                         } else if outdated(row.status) {
                             locked_box(ui, row.files_only);
                         }
@@ -1005,6 +1083,9 @@ impl App {
                 }
             },
         );
+        if toggled {
+            ui::toggle_all(&mut self.wp.picks, &keys);
+        }
     }
 
     /// Plugins (or themes) across sites, one row per site.
@@ -1034,17 +1115,26 @@ impl App {
         let outdated_n = rows.iter().filter(|r| outdated(r.status)).count();
         let locked: HashSet<&str> = rows.iter().filter(|r| r.files_only && outdated(r.status)).map(|r| r.site.as_str()).collect();
         files_only_notice(ui, locked.len(), running, need_mysql, acts);
-        ui.horizontal(|ui| {
-            ui.label(ui::muted(if rows.is_empty() { crate::i18n::trs("No matching components.").to_string() } else { update_count(outdated_n, keys.len()) }));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui::select_all(ui, &mut self.wp.picks, &keys, crate::i18n::trs("Select every update"))
-            });
-        });
+        ui.label(ui::muted(if rows.is_empty() { crate::i18n::trs("No matching components.").to_string() } else { update_count(outdated_n, keys.len()) }));
         ui.add_space(ui::S2);
         if rows.is_empty() {
             return;
         }
-        ui::table(
+        let groups = comp_groups(&rows);
+        let lines: Vec<Line> = groups
+            .iter()
+            .enumerate()
+            .flat_map(|(g, grp)| {
+                let mut v = vec![Line::Group(g)];
+                if grp.rows.len() > 1 && self.wp.open_groups.contains(&grp.slug) {
+                    v.extend((0..grp.rows.len()).map(|r| Line::Site(g, r)));
+                }
+                v
+            })
+            .collect();
+        let head = ui::HeadPick::of(&self.wp.picks, &keys, crate::i18n::trs("Select every update"));
+        let mut flip: Option<String> = None;
+        let toggled = ui::pick_table(
             ui,
             &[
                 ui::col("", 0.4).min_w(44.0),
@@ -1055,43 +1145,118 @@ impl App {
                 ui::col("Status", 1.5),
                 ui::col("Vulns", 0.7),
             ],
-            rows.len(),
+            lines.len(),
             52.0,
-            |ui, r, c| {
-                let row = &rows[r];
-                // The name only on its first row.
-                let first = r == 0 || rows[r - 1].slug != row.slug;
-                match c {
-                    0 => {
-                        if row.can_update {
-                            ui::pick_box(ui, &mut self.wp.picks, &(row.site.clone(), kind, row.slug.clone()));
-                        } else if outdated(row.status) {
-                            locked_box(ui, row.files_only);
+            head,
+            |ui, r, c| match lines[r] {
+                Line::Group(g) if groups[g].rows.len() == 1 => {
+                    let row = groups[g].rows[0];
+                    let name = groups[g].label.as_str();
+                    match c {
+                        0 => {
+                            if row.can_update {
+                                let label = crate::trf!("{name} on {site}", name, site = row.site);
+                                ui::pick_box(ui, &mut self.wp.picks, &(row.site.clone(), kind, row.slug.clone()), &label);
+                            } else if outdated(row.status) {
+                                locked_box(ui, row.files_only);
+                            }
+                        }
+                        1 => {
+                            ui::lines(ui, RichText::new(name).family(ui::semibold()), 2);
+                        }
+                        _ => comp_cells(ui, row, c),
+                    }
+                }
+                Line::Group(g) => {
+                    let grp = &groups[g];
+                    let open = self.wp.open_groups.contains(&grp.slug);
+                    match c {
+                        0 => {
+                            let gkeys: Vec<Pick> = grp.rows.iter().filter(|r| r.can_update).map(|r| (r.site.clone(), kind, r.slug.clone())).collect();
+                            if !gkeys.is_empty() {
+                                let ticked = gkeys.iter().filter(|k| self.wp.picks.contains(*k)).count();
+                                let all = ticked == gkeys.len();
+                                let mut on = all;
+                                let label = crate::trf!("{name} on every site", name = grp.label);
+                                let resp = ui.add(egui::Checkbox::new(&mut on, "").indeterminate(ticked > 0 && !all));
+                                resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, all, &label));
+                                if resp.on_hover_text(&label).clicked() {
+                                    ui::toggle_all(&mut self.wp.picks, &gkeys);
+                                }
+                            } else if grp.rows.iter().any(|r| outdated(r.status)) {
+                                locked_box(ui, grp.rows.iter().any(|r| r.files_only));
+                            }
+                        }
+                        1 => {
+                            let caret = if open { egui_phosphor::regular::CARET_DOWN } else { egui_phosphor::regular::CARET_RIGHT };
+                            let text = RichText::new(format!("{caret} {}", grp.label)).family(ui::semibold());
+                            let resp = ui.add(egui::Button::new(text).frame(false)).on_hover_text(if open {
+                                crate::i18n::trs("Hide its sites")
+                            } else {
+                                crate::i18n::trs("Show its sites")
+                            });
+                            resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, open, &grp.label));
+                            if resp.clicked() {
+                                flip = Some(grp.slug.clone());
+                            }
+                        }
+                        2 => {
+                            ui.label(ui::muted(crate::trf!("{n} sites", n = grp.rows.len())));
+                        }
+                        3 => {
+                            let mut v: Vec<&str> = grp.rows.iter().map(|r| r.version.as_str()).collect();
+                            v.sort_by(|a, b| crate::modules::wordpress::status::compare(a, b));
+                            v.dedup();
+                            let shown = match v.as_slice() {
+                                [one] => one.to_string(),
+                                [lo, .., hi] => format!("{lo} \u{2013} {hi}"),
+                                [] => String::new(),
+                            };
+                            ui::lines(ui, shown, 2);
+                        }
+                        4 => {
+                            ui.label(&grp.rows[0].latest);
+                        }
+                        5 => {
+                            let st = grp.rows.iter().map(|r| r.status).max_by_key(|s| status_rank(*s)).unwrap_or(Status::Unknown);
+                            let n = grp.rows.iter().filter(|r| r.status == st).count();
+                            let text = if n == grp.rows.len() { st.label().to_string() } else { crate::trf!("{status} on {n}", status = st.label(), n) };
+                            ui::lines(ui, RichText::new(text).color(status_color(st)), 2);
+                        }
+                        _ => {
+                            let n: usize = grp.rows.iter().map(|r| r.vulns).sum();
+                            ui.label(if n > 0 { RichText::new(n.to_string()).color(ui::pal().danger) } else { ui::muted("0") });
                         }
                     }
-                    1 => {
-                        if first {
-                            ui::lines(ui, RichText::new(&row.name).family(ui::semibold()), 2);
+                }
+                Line::Site(g, i) => {
+                    let row = groups[g].rows[i];
+                    match c {
+                        0 => {
+                            if row.can_update {
+                                let label = crate::trf!("{name} on {site}", name = groups[g].label, site = row.site);
+                                ui::pick_box(ui, &mut self.wp.picks, &(row.site.clone(), kind, row.slug.clone()), &label);
+                            } else if outdated(row.status) {
+                                locked_box(ui, row.files_only);
+                            }
                         }
-                    }
-                    2 => {
-                        ui::lines(ui, row.site.as_str(), 2);
-                    }
-                    3 => {
-                        ui::lines(ui, row.version.as_str(), 2);
-                    }
-                    4 => {
-                        ui.label(&row.latest);
-                    }
-                    5 => {
-                        ui::lines(ui, RichText::new(row.status.label()).color(status_color(row.status)), 2);
-                    }
-                    _ => {
-                        ui.label(if row.vulns > 0 { RichText::new(row.vulns.to_string()).color(ui::pal().danger) } else { ui::muted("0") });
+                        1 => {
+                            ui.add_space(ui::S4);
+                            ui.label(ui::muted("\u{2514}"));
+                        }
+                        _ => comp_cells(ui, row, c),
                     }
                 }
             },
         );
+        if toggled {
+            ui::toggle_all(&mut self.wp.picks, &keys);
+        }
+        if let Some(slug) = flip {
+            if !self.wp.open_groups.remove(&slug) {
+                self.wp.open_groups.insert(slug);
+            }
+        }
     }
 
     fn wp_history_tab(&mut self, ui: &mut egui::Ui, runs: &[RunRecord], running: bool) {
