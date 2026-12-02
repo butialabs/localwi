@@ -1478,6 +1478,8 @@ impl App {
         if kind == ServiceKind::Php {
             ui.add_space(ui::S4);
             self.xdebug_card(ui);
+            ui.add_space(ui::S4);
+            self.php_ext_card(ui);
         }
 
         ui.add_space(ui::S6);

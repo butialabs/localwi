@@ -620,6 +620,66 @@ pub const PHP_DEFAULT_EXTENSIONS: [&str; 22] = [
 /// Left in php.ini after the defaults are on, so an extension the person turned off stays off.
 pub const PHP_INI_MARK: &str = "; Localwi: default extensions were turned on here once; delete this line to do it again.";
 
+fn ini_line(l: &str) -> Option<(bool, String, String)> {
+    let t = l.trim();
+    let (commented, t) = match t.strip_prefix(';') {
+        Some(r) => (true, r.trim_start()),
+        None => (false, t),
+    };
+    let (k, v) = t.split_once('=')?;
+    let v = v.split(';').next().unwrap_or("").trim().trim_matches('"').to_string();
+    Some((commented, k.trim().to_lowercase(), v))
+}
+
+fn ext_value_is(v: &str, name: &str) -> bool {
+    let v = v.to_ascii_lowercase();
+    let file = v.rsplit(['/', '\\']).next().unwrap_or(&v);
+    file == name || file == format!("php_{name}.dll") || file == format!("php_{name}") || file == format!("{name}.so")
+}
+
+pub fn php_ini_ext_state(text: &str, name: &str) -> Option<bool> {
+    let mut found = None;
+    for l in text.lines() {
+        if let Some((commented, k, v)) = ini_line(l) {
+            if k == "extension" && ext_value_is(&v, name) {
+                if !commented {
+                    return Some(true);
+                }
+                found = Some(false);
+            }
+        }
+    }
+    found
+}
+
+pub fn php_ini_toggle(text: &str, name: &str, line: &str, on: bool) -> Option<String> {
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let is_ext = |l: &str, commented: bool| matches!(ini_line(l), Some((c, k, v)) if c == commented && k == "extension" && ext_value_is(&v, name));
+    let state = php_ini_ext_state(text, name);
+    if on {
+        match state {
+            Some(true) => return None,
+            Some(false) => {
+                let i = lines.iter().position(|l| is_ext(l, true))?;
+                lines[i] = lines[i].trim_start().trim_start_matches(';').trim_start().to_string();
+            }
+            None => {
+                let last = lines.iter().rposition(|l| matches!(ini_line(l), Some((_, k, _)) if k == "extension"));
+                lines.insert(last.map(|i| i + 1).unwrap_or(lines.len()), line.to_string());
+            }
+        }
+    } else {
+        if state != Some(true) {
+            return None;
+        }
+        for l in lines.iter_mut().filter(|l| is_ext(l, false)) {
+            *l = format!(";{}", l.trim_start());
+        }
+    }
+    Some(lines.join(eol) + eol)
+}
+
 /// php.ini with `extension_dir` set to the version's ext folder (PHP defaults to C:\php\ext)
 /// and, the first time, the default extensions on (uncommented or added), only those
 /// `available` has. None when nothing changes.
@@ -627,17 +687,7 @@ pub fn php_ini_with_defaults(text: &str, ext_dir: &str, available: impl Fn(&str)
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     let mut changed = false;
-    let key_of = |l: &str| -> Option<(bool, String, String)> {
-        // (commented, key, value) of a "key = value" line; ";key = value" counts as commented.
-        let t = l.trim();
-        let (commented, t) = match t.strip_prefix(';') {
-            Some(r) => (true, r.trim_start()),
-            None => (false, t),
-        };
-        let (k, v) = t.split_once('=')?;
-        let v = v.split(';').next().unwrap_or("").trim().trim_matches('"').to_string();
-        Some((commented, k.trim().to_lowercase(), v))
-    };
+    let key_of = ini_line;
     let want_dir = format!("extension_dir = \"{ext_dir}\"");
     if !ext_dir.is_empty() && !lines.iter().any(|l| matches!(key_of(l), Some((false, k, _)) if k == "extension_dir")) {
         match lines.iter().position(|l| matches!(key_of(l), Some((true, k, v)) if k == "extension_dir" && v == "ext")) {
@@ -888,6 +938,91 @@ pub fn xdebug_path(settings: &Settings, folder: &str) -> Option<PathBuf> {
         p.is_file().then_some(p)
     } else {
         find_exe(&dir, "xdebug.so", 6)
+    }
+}
+
+// ---------------------------------------------------------------- PHP extensions
+
+pub fn pecl_install_dir(settings: &Settings, folder: &str, name: &str) -> Option<PathBuf> {
+    if cfg!(windows) {
+        return xdebug_install_dir(settings, folder);
+    }
+    xdebug_install_dir(settings, folder)?.parent().map(|d| d.join(format!("ext-{name}")))
+}
+
+pub fn pecl_path(settings: &Settings, folder: &str, name: &str) -> Option<PathBuf> {
+    let dir = pecl_install_dir(settings, folder, name)?;
+    if cfg!(windows) {
+        let p = dir.join(format!("php_{name}.dll"));
+        p.is_file().then_some(p)
+    } else {
+        find_exe(&dir, &format!("{name}.so"), 6)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PhpExt {
+    pub name: String,
+    pub on: bool,
+    /// One of catalog::PECL_EXTENSIONS.
+    pub pecl: bool,
+    /// Its file is there (false: a PECL extension to download).
+    pub installed: bool,
+}
+
+pub fn php_extensions(settings: &Settings, folder: &str) -> Vec<PhpExt> {
+    let Some(exe_dir) = php_dir(settings, folder) else { return Vec::new() };
+    let text = fs::read_to_string(php_ini_path(&exe_dir)).unwrap_or_default();
+    let mut names: Vec<String> = Vec::new();
+    if cfg!(windows) {
+        if let Ok(rd) = fs::read_dir(exe_dir.join("ext")) {
+            for e in rd.flatten() {
+                let n = e.file_name().to_string_lossy().to_ascii_lowercase();
+                if let Some(name) = n.strip_prefix("php_").and_then(|n| n.strip_suffix(".dll")) {
+                    if !matches!(name, "xdebug" | "opcache") {
+                        names.push(name.to_string());
+                    }
+                }
+            }
+        }
+    }
+    for p in crate::catalog::PECL_EXTENSIONS {
+        if !names.iter().any(|n| n == p) {
+            names.push(p.to_string());
+        }
+    }
+    names.sort();
+    names
+        .into_iter()
+        .map(|name| {
+            let pecl = crate::catalog::PECL_EXTENSIONS.contains(&name.as_str());
+            let installed = !pecl || pecl_path(settings, folder, &name).is_some();
+            let on = installed && php_ini_ext_state(&text, &name) == Some(true);
+            PhpExt { name, on, pecl, installed }
+        })
+        .collect()
+}
+
+pub fn set_php_extension(settings: &Settings, folder: &str, name: &str, on: bool) -> Result<bool, String> {
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return Err(format!("bad extension name {name}"));
+    }
+    let exe_dir = php_dir(settings, folder).ok_or_else(|| crate::trf!("PHP {short} isn't installed.", short = short_version(folder)))?;
+    ensure_php_ini(&exe_dir)?;
+    let ini = php_ini_path(&exe_dir);
+    let text = fs::read_to_string(&ini).map_err(|e| format!("couldn't read php.ini: {e}"))?;
+    let line = if cfg!(windows) || !on {
+        format!("extension={name}")
+    } else {
+        let so = pecl_path(settings, folder, name).ok_or_else(|| crate::trf!("{name} isn't installed for PHP {short}.", name, short = short_version(folder)))?;
+        format!("extension=\"{}\"", so.display())
+    };
+    match php_ini_toggle(&text, name, &line, on) {
+        Some(new) => {
+            fs::write(&ini, new).map_err(|e| format!("couldn't write php.ini: {e}"))?;
+            Ok(true)
+        }
+        None => Ok(false),
     }
 }
 
@@ -1528,6 +1663,31 @@ mod start_args_tests {
         assert_eq!(php_ini_with_defaults(&once, r"C:\l\php\ext", have), None);
         let off = once.replace("\r\nextension=mysqli\r\n", "\r\n;extension=mysqli\r\n");
         assert_eq!(php_ini_with_defaults(&off, r"C:\l\php\ext", have), None);
+    }
+
+    #[test]
+    fn php_ini_turns_extensions_on_and_off() {
+        let ini = "[PHP]\r\nextension=curl\r\n;extension=ldap\r\nextension=php_gd.dll\r\nmemory_limit = 512M\r\n";
+        assert_eq!(php_ini_ext_state(ini, "curl"), Some(true));
+        assert_eq!(php_ini_ext_state(ini, "ldap"), Some(false));
+        assert_eq!(php_ini_ext_state(ini, "gd"), Some(true));
+        assert_eq!(php_ini_ext_state(ini, "redis"), None);
+        // Already in that state: nothing to write.
+        assert_eq!(php_ini_toggle(ini, "curl", "extension=curl", true), None);
+        assert_eq!(php_ini_toggle(ini, "ldap", "extension=ldap", false), None);
+        assert_eq!(php_ini_toggle(ini, "redis", "extension=redis", false), None);
+        let on = php_ini_toggle(ini, "ldap", "extension=ldap", true).unwrap();
+        assert!(on.contains("\r\nextension=curl\r\nextension=ldap\r\n"), "{on:?}");
+        let added = php_ini_toggle(ini, "redis", "extension=redis", true).unwrap();
+        assert!(added.contains("\r\nextension=php_gd.dll\r\nextension=redis\r\nmemory_limit"), "{added:?}");
+        let off = php_ini_toggle(ini, "gd", "extension=gd", false).unwrap();
+        assert!(off.contains("\r\n;extension=php_gd.dll\r\n") && php_ini_ext_state(&off, "gd") == Some(false), "{off:?}");
+        let mac = "[PHP]\n";
+        let so = "extension=\"/Users/x/Library/localwi/conf/php/php-8.4/ext-redis/lib/php/extensions/redis.so\"";
+        let m = php_ini_toggle(mac, "redis", so, true).unwrap();
+        assert_eq!(php_ini_ext_state(&m, "redis"), Some(true));
+        assert_eq!(php_ini_ext_state(&m, "redisx"), None);
+        assert_eq!(php_ini_ext_state(&php_ini_toggle(&m, "redis", so, false).unwrap(), "redis"), Some(false));
     }
 
     /// Windows only: the msys2 builds of Redis.

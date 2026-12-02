@@ -7,7 +7,7 @@
 //! macOS: most versions are Nix packages (`nix` attribute, pinned nixpkgs archive as `url`),
 //! built with `nix build` and linked as the version folder (see platform::nix_build).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -71,7 +71,11 @@ pub struct Download {
     /// nixpkgs attribute (php84Extensions.xdebug) from the same pinned revision.
     #[serde(default)]
     pub xdebug: Option<String>,
+    #[serde(default)]
+    pub pecl: BTreeMap<String, String>,
 }
+
+pub const PECL_EXTENSIONS: [&str; 4] = ["apcu", "imagick", "mongodb", "redis"];
 
 #[derive(Clone, Debug, Deserialize)]
 struct Listed {
@@ -102,6 +106,7 @@ pub struct Package {
     /// Nix: `url` is the flake reference (github:NixOS/nixpkgs/<rev>#attr^out).
     pub nix: bool,
     pub xdebug: Option<String>,
+    pub pecl: BTreeMap<String, String>,
 }
 
 impl Package {
@@ -126,10 +131,17 @@ impl Listed {
         let (plat, d) = picked?;
         let folder = d.folder.or(self.folder).unwrap_or_else(|| format!("{service}-{}", self.version));
         // A Nix package needs a pinned nixpkgs and a plain attribute.
-        let xdebug = match &d.nix {
-            Some(_) => d.xdebug.as_deref().and_then(|a| crate::platform::nix_ext_ref(&d.url, a)),
-            None => d.xdebug.clone().filter(|u| official_url(u)),
+        let ext_source = |s: &str| match &d.nix {
+            Some(_) => crate::platform::nix_ext_ref(&d.url, s),
+            None => official_url(s).then(|| s.to_string()),
         };
+        let xdebug = d.xdebug.as_deref().and_then(ext_source);
+        let pecl = d
+            .pecl
+            .iter()
+            .filter(|(n, _)| PECL_EXTENSIONS.contains(&n.as_str()))
+            .filter_map(|(n, s)| ext_source(s).map(|s| (n.clone(), s)))
+            .collect();
         let (url, nix) = match &d.nix {
             Some(attr) => (crate::platform::nix_ref(&d.url, attr)?, true),
             None => (d.url, false),
@@ -145,6 +157,7 @@ impl Listed {
             emulated,
             nix,
             xdebug,
+            pecl,
         })
     }
 }
@@ -198,6 +211,10 @@ pub const OFFICIAL_SOURCES: &[&str] = &[
     "nginx.org",
     "windows.php.net",
     "downloads.php.net/~windows/pecl/releases/xdebug",
+    "downloads.php.net/~windows/pecl/releases/apcu",
+    "downloads.php.net/~windows/pecl/releases/imagick",
+    "downloads.php.net/~windows/pecl/releases/mongodb",
+    "downloads.php.net/~windows/pecl/releases/redis",
     "cdn.mysql.com",
     "archive.mariadb.org",
     "get.enterprisedb.com",
@@ -574,48 +591,88 @@ pub fn xdebug_source(c: &Shared, folder: &str) -> Option<(String, bool)> {
 pub fn install_xdebug_blocking(settings: &crate::settings::Settings, folder: &str, source: &str, nix: bool) -> Result<String, String> {
     let short = services::short_version(folder);
     let dir = services::xdebug_install_dir(settings, folder).ok_or_else(|| crate::trf!("PHP {short} isn't installed.", short))?;
+    fetch_php_ext(folder, "xdebug", source, nix, &dir, |staging| copy_ext_dll(staging, "xdebug", &dir).map(drop))?;
+    services::xdebug_path(settings, folder).ok_or_else(|| crate::trf!("Xdebug for PHP {short} wasn't found after installing.", short))?;
+    Ok(crate::trf!("Xdebug installed for PHP {short}.", short))
+}
+
+fn fetch_php_ext(folder: &str, name: &str, source: &str, nix: bool, nix_link: &Path, place: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
     if nix {
         if crate::platform::nix_exe().is_none() {
             return Err(crate::i18n::tr("Nix isn't installed. Install it once (see this page), then try again."));
         }
-        if let Some(p) = dir.parent() {
+        if let Some(p) = nix_link.parent() {
             fs::create_dir_all(p).map_err(|e| e.to_string())?;
         }
-        let _ = fs::remove_file(&dir);
-        let log = crate::settings::app_data_dir().join("logs").join(format!("nix-xdebug-{folder}.log"));
+        let _ = fs::remove_file(nix_link);
+        let log = crate::settings::app_data_dir().join("logs").join(format!("nix-{name}-{folder}.log"));
         if let Some(p) = log.parent() {
             let _ = fs::create_dir_all(p);
         }
-        crate::platform::nix_build(source, &dir, &log).map_err(|e| crate::trf!("Nix couldn't install it: {e}", e))?;
-    } else {
-        if !official_url(source) {
-            return Err(crate::trf!("{url} isn't one of the projects' official download sites, so it wasn't installed.", url = source));
-        }
-        let tmp = std::env::temp_dir().join(format!("localwi-xdebug-{folder}.zip"));
-        download(source, &tmp)?;
-        let staging = std::env::temp_dir().join(format!("localwi-xdebug-{folder}"));
-        let _ = fs::remove_dir_all(&staging);
-        fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
-        let mut tar = services::system_cmd("tar");
-        tar.arg("-xf").arg(&tmp).arg("-C").arg(&staging);
-        services::hide_window(&mut tar);
-        let out = tar.output().map_err(|e| e.to_string());
-        let _ = fs::remove_file(&tmp);
-        let result = (|| {
-            let out = out?;
-            if !out.status.success() {
-                return Err(crate::trf!("Couldn't unpack: {e}", e = String::from_utf8_lossy(&out.stderr).trim()));
-            }
-            let dll = services::find_exe(&staging, "php_xdebug.dll", 2).ok_or_else(|| crate::i18n::tr("The download has no php_xdebug.dll."))?;
-            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            fs::copy(&dll, dir.join("php_xdebug.dll")).map_err(|e| crate::trf!("Couldn't copy php_xdebug.dll (stop PHP and try again): {e}", e))?;
-            Ok(())
-        })();
-        let _ = fs::remove_dir_all(&staging);
-        result?;
+        return crate::platform::nix_build(source, nix_link, &log).map_err(|e| crate::trf!("Nix couldn't install it: {e}", e));
     }
-    services::xdebug_path(settings, folder).ok_or_else(|| crate::trf!("Xdebug for PHP {short} wasn't found after installing.", short))?;
-    Ok(crate::trf!("Xdebug installed for PHP {short}.", short))
+    if !official_url(source) {
+        return Err(crate::trf!("{url} isn't one of the projects' official download sites, so it wasn't installed.", url = source));
+    }
+    let tmp = std::env::temp_dir().join(format!("localwi-{name}-{folder}.zip"));
+    download(source, &tmp)?;
+    let staging = std::env::temp_dir().join(format!("localwi-{name}-{folder}"));
+    let _ = fs::remove_dir_all(&staging);
+    fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+    let mut tar = services::system_cmd("tar");
+    tar.arg("-xf").arg(&tmp).arg("-C").arg(&staging);
+    services::hide_window(&mut tar);
+    let out = tar.output().map_err(|e| e.to_string());
+    let _ = fs::remove_file(&tmp);
+    let result = (|| {
+        let out = out?;
+        if !out.status.success() {
+            return Err(crate::trf!("Couldn't unpack: {e}", e = String::from_utf8_lossy(&out.stderr).trim()));
+        }
+        place(&staging)
+    })();
+    let _ = fs::remove_dir_all(&staging);
+    result
+}
+
+/// php_<name>.dll from an unpacked download into `ext`.
+fn copy_ext_dll(staging: &Path, name: &str, ext: &Path) -> Result<PathBuf, String> {
+    let file = format!("php_{name}.dll");
+    let dll = services::find_exe(staging, &file, 2).ok_or_else(|| crate::trf!("The download has no {file}.", file))?;
+    fs::create_dir_all(ext).map_err(|e| e.to_string())?;
+    fs::copy(&dll, ext.join(&file)).map_err(|e| crate::trf!("Couldn't copy {file} (stop PHP and try again): {e}", file, e))?;
+    Ok(dll)
+}
+
+// ---------------------------------------------------------------- PECL extensions
+
+pub fn pecl_source(c: &Shared, folder: &str, name: &str) -> Option<(String, bool)> {
+    let g = c.lock().ok()?;
+    g.packages.iter().find(|p| p.service == ServiceKind::Php.def().key && p.folder == folder).and_then(|p| p.pecl.get(name).map(|s| (s.clone(), p.nix)))
+}
+
+pub fn install_pecl_blocking(settings: &crate::settings::Settings, folder: &str, name: &str, source: &str, nix: bool) -> Result<String, String> {
+    let short = services::short_version(folder);
+    if !PECL_EXTENSIONS.contains(&name) {
+        return Err(crate::trf!("{name} isn't an extension Localwi can download.", name));
+    }
+    let dir = services::pecl_install_dir(settings, folder, name).ok_or_else(|| crate::trf!("PHP {short} isn't installed.", short))?;
+    fetch_php_ext(folder, name, source, nix, &dir, |staging| {
+        let dll = copy_ext_dll(staging, name, &dir)?;
+        // Libraries it needs (ImageMagick's CORE_RL_*, IM_MOD_RL_*... for imagick) go next to
+        let exe_dir = dir.parent().ok_or("no PHP folder")?;
+        let libs = dll.parent().ok_or("no folder")?;
+        for e in fs::read_dir(libs).map_err(|e| e.to_string())?.flatten() {
+            let n = e.file_name().to_string_lossy().to_string();
+            if n.to_ascii_lowercase().ends_with(".dll") && !n.eq_ignore_ascii_case(&format!("php_{name}.dll")) {
+                fs::copy(e.path(), exe_dir.join(&n)).map_err(|e| crate::trf!("Couldn't copy {file} (stop PHP and try again): {e}", file = n, e))?;
+            }
+        }
+        Ok(())
+    })?;
+    services::pecl_path(settings, folder, name).ok_or_else(|| crate::trf!("{name} for PHP {short} wasn't found after installing.", name, short))?;
+    services::set_php_extension(settings, folder, name, true)?;
+    Ok(crate::trf!("{name} installed and turned on for PHP {short}.", name, short))
 }
 
 // ---------------------------------------------------------------- removing
@@ -1273,6 +1330,50 @@ mod tests {
         assert!(parse_for("php", &file, "windows-x64").unwrap().is_empty());
     }
 
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn pecl_for_real() {
+        let Some(src) = fs::read_dir(r"C:\localwi\bin\php").ok().and_then(|rd| rd.flatten().map(|e| e.path()).find(|p| p.join("php.exe").is_file())) else {
+            return;
+        };
+        let folder = src.file_name().unwrap().to_string_lossy().to_string();
+        let pkg = parse_for("php", BUILTIN.iter().find(|(k, _)| *k == "php").unwrap().1, "windows-x64")
+            .unwrap()
+            .into_iter()
+            .find(|p| p.folder == folder)
+            .expect("catalog has this PHP");
+        let tmp = std::env::temp_dir().join(format!("localwi-pecl-{}", std::process::id()));
+        let dest = tmp.join("bin").join("php").join(&folder);
+        fs::create_dir_all(dest.join("ext")).unwrap();
+        for e in fs::read_dir(&src).unwrap().flatten() {
+            if e.path().is_file() && e.file_name() != "php.ini" {
+                fs::copy(e.path(), dest.join(e.file_name())).unwrap();
+            }
+        }
+        for e in fs::read_dir(src.join("ext")).unwrap().flatten() {
+            fs::copy(e.path(), dest.join("ext").join(e.file_name())).unwrap();
+        }
+        let settings = crate::settings::Settings::from_ini(tmp.clone(), &Default::default());
+        for name in PECL_EXTENSIONS {
+            let url = &pkg.pecl[name];
+            install_pecl_blocking(&settings, &folder, name, url, false).unwrap();
+        }
+        let listed = services::php_extensions(&settings, &folder);
+        assert!(PECL_EXTENSIONS.iter().all(|n| listed.iter().any(|e| e.name == *n && e.on && e.installed && e.pecl)), "{listed:?}");
+        let out = Command::new(dest.join("php.exe")).arg("-c").arg(dest.join("php.ini")).arg("-m").output().unwrap();
+        let mods = String::from_utf8_lossy(&out.stdout).to_lowercase();
+        let errs = String::from_utf8_lossy(&out.stderr).to_string();
+        let ok = PECL_EXTENSIONS.iter().all(|n| mods.lines().any(|l| l.trim() == *n)) && !mods.contains("warning") && !errs.to_lowercase().contains("warning");
+        // Turning one off takes it out of php -m.
+        services::set_php_extension(&settings, &folder, "redis", false).unwrap();
+        let off = Command::new(dest.join("php.exe")).arg("-c").arg(dest.join("php.ini")).arg("-m").output().unwrap();
+        let off_mods = String::from_utf8_lossy(&off.stdout).to_lowercase();
+        let _ = fs::remove_dir_all(&tmp);
+        assert!(ok, "{mods}\n{errs}");
+        assert!(!off_mods.lines().any(|l| l.trim() == "redis"), "{off_mods}");
+    }
+
     /// Every built-in version has a download from OFFICIAL_SOURCES with a folder; Nix packages are
     /// macOS ones with a pinned nixpkgs and a plain attribute; every service has Windows x64 and
     /// macOS versions.
@@ -1294,6 +1395,16 @@ mod tests {
                         assert_eq!(key, "php", "only PHP has Xdebug");
                         let ok = if d.nix.is_some() { crate::platform::nix_ext_ref(&d.url, x).is_some() } else { official_url(x) && x.ends_with(".zip") };
                         assert!(ok, "{key} {} {plat}: bad Xdebug source {x}", l.version);
+                    }
+                    for (name, x) in &d.pecl {
+                        assert_eq!(key, "php", "only PHP has PECL extensions");
+                        assert!(PECL_EXTENSIONS.contains(&name.as_str()), "{key} {} {plat}: unknown PECL extension {name}", l.version);
+                        let ok = if d.nix.is_some() {
+                            crate::platform::nix_ext_ref(&d.url, x).is_some() && x.ends_with(&format!("Extensions.{name}"))
+                        } else {
+                            official_url(x) && x.ends_with(".zip") && x.contains(&format!("/php_{name}-"))
+                        };
+                        assert!(ok, "{key} {} {plat}: bad {name} source {x}", l.version);
                     }
                 }
             }

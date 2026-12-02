@@ -18,6 +18,7 @@ mod pages_mcp;
 mod pages_modules;
 mod pages_security;
 mod pages_versions;
+mod pages_php_ext;
 mod pages_xdebug;
 mod platform;
 mod procfile;
@@ -299,6 +300,9 @@ struct App {
     hosts_job: BgJob<()>,
     xdebug_job: BgJob<String>,
     xdebug_installing: String,
+    php_ext_job: BgJob<String>,
+    php_ext_installing: (String, String),
+    php_ext_folder: Option<String>,
     /// None while reading.
     docker_ps: docker::Shared,
     docker_read: bool,
@@ -476,6 +480,9 @@ impl App {
             hosts_job: Default::default(),
             xdebug_job: Default::default(),
             xdebug_installing: String::new(),
+            php_ext_job: Default::default(),
+            php_ext_installing: Default::default(),
+            php_ext_folder: None,
             docker_ps: Default::default(),
             docker_read: false,
             git: git_watch,
@@ -2495,6 +2502,7 @@ impl eframe::App for App {
         self.report_removals();
         self.report_hosts_job();
         self.report_xdebug_job();
+        self.report_php_ext_job();
         self.handle_control();
         self.report_git_jobs();
         self.report_tool_jobs();
