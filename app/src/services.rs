@@ -613,8 +613,28 @@ pub fn start(settings: &Settings, kind: ServiceKind) -> Result<ManagedChild, Str
 /// Extensions most PHP projects need, turned on once in a new php.ini. Order matters: exif
 /// needs mbstring first.
 pub const PHP_DEFAULT_EXTENSIONS: [&str; 22] = [
-    "curl", "fileinfo", "gd", "intl", "mbstring", "exif", "mysqli", "openssl", "pdo_mysql", "pdo_pgsql", "pdo_sqlite", "pgsql", "sodium", "sqlite3", "zip",
-    "bz2", "ftp", "gettext", "gmp", "soap", "sockets", "xsl",
+    "curl",
+    "fileinfo",
+    "gd",
+    "intl",
+    "mbstring",
+    "exif",
+    "mysqli",
+    "openssl",
+    "pdo_mysql",
+    "pdo_pgsql",
+    "pdo_sqlite",
+    "pgsql",
+    "sodium",
+    "sqlite3",
+    "zip",
+    "bz2",
+    "ftp",
+    "gettext",
+    "gmp",
+    "soap",
+    "sockets",
+    "xsl",
 ];
 
 /// Left in php.ini after the defaults are on, so an extension the person turned off stays off.
@@ -1014,7 +1034,8 @@ pub fn set_php_extension(settings: &Settings, folder: &str, name: &str, on: bool
     let line = if cfg!(windows) || !on {
         format!("extension={name}")
     } else {
-        let so = pecl_path(settings, folder, name).ok_or_else(|| crate::trf!("{name} isn't installed for PHP {short}.", name, short = short_version(folder)))?;
+        let so =
+            pecl_path(settings, folder, name).ok_or_else(|| crate::trf!("{name} isn't installed for PHP {short}.", name, short = short_version(folder)))?;
         format!("extension=\"{}\"", so.display())
     };
     match php_ini_toggle(&text, name, &line, on) {
@@ -1589,7 +1610,24 @@ mod start_args_tests {
         let mods = String::from_utf8_lossy(&out.stdout).to_lowercase();
         let errs = String::from_utf8_lossy(&out.stderr).to_string();
         let _ = fs::remove_dir_all(&tmp);
-        for m in ["mysqli", "pdo_mysql", "mbstring", "curl", "openssl", "intl", "gd", "zip", "sockets", "soap", "xsl", "gmp", "bz2", "ftp", "gettext", "zend opcache"] {
+        for m in [
+            "mysqli",
+            "pdo_mysql",
+            "mbstring",
+            "curl",
+            "openssl",
+            "intl",
+            "gd",
+            "zip",
+            "sockets",
+            "soap",
+            "xsl",
+            "gmp",
+            "bz2",
+            "ftp",
+            "gettext",
+            "zend opcache",
+        ] {
             assert!(mods.contains(m), "{m} not loaded:\n{mods}\n{errs}");
         }
         assert!(!mods.contains("warning") && !errs.to_lowercase().contains("warning"), "{mods}{errs}");

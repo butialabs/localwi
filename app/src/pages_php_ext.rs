@@ -92,7 +92,11 @@ impl App {
             Some(Action::Toggle(name, on)) => match services::set_php_extension(&self.settings, &folder, &name, on) {
                 Ok(_) => {
                     let short = services::short_version(&folder);
-                    let msg = if on { crate::trf!("{name} turned on for PHP {short}.", name, short) } else { crate::trf!("{name} turned off for PHP {short}.", name, short) };
+                    let msg = if on {
+                        crate::trf!("{name} turned on for PHP {short}.", name, short)
+                    } else {
+                        crate::trf!("{name} turned off for PHP {short}.", name, short)
+                    };
                     self.after_php_ext_change(msg);
                 }
                 Err(e) => self.notify_error(e),

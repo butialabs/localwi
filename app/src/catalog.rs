@@ -136,12 +136,7 @@ impl Listed {
             None => official_url(s).then(|| s.to_string()),
         };
         let xdebug = d.xdebug.as_deref().and_then(ext_source);
-        let pecl = d
-            .pecl
-            .iter()
-            .filter(|(n, _)| PECL_EXTENSIONS.contains(&n.as_str()))
-            .filter_map(|(n, s)| ext_source(s).map(|s| (n.clone(), s)))
-            .collect();
+        let pecl = d.pecl.iter().filter(|(n, _)| PECL_EXTENSIONS.contains(&n.as_str())).filter_map(|(n, s)| ext_source(s).map(|s| (n.clone(), s))).collect();
         let (url, nix) = match &d.nix {
             Some(attr) => (crate::platform::nix_ref(&d.url, attr)?, true),
             None => (d.url, false),
