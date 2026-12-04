@@ -642,8 +642,12 @@ fn copy_ext_dll(staging: &Path, name: &str, ext: &Path) -> Result<PathBuf, Strin
 // ---------------------------------------------------------------- PECL extensions
 
 pub fn pecl_source(c: &Shared, folder: &str, name: &str) -> Option<(String, bool)> {
-    let g = c.lock().ok()?;
-    g.packages.iter().find(|p| p.service == ServiceKind::Php.def().key && p.folder == folder).and_then(|p| p.pecl.get(name).map(|s| (s.clone(), p.nix)))
+    static BUILTIN_PHP: std::sync::OnceLock<Vec<Package>> = std::sync::OnceLock::new();
+    let find = |list: &[Package]| {
+        list.iter().find(|p| p.service == ServiceKind::Php.def().key && p.folder == folder).and_then(|p| p.pecl.get(name).map(|s| (s.clone(), p.nix)))
+    };
+    let synced = c.lock().ok().and_then(|g| find(&g.packages));
+    synced.or_else(|| find(BUILTIN_PHP.get_or_init(|| BUILTIN.iter().find(|(k, _)| *k == "php").and_then(|(k, t)| parse_service(k, t)).unwrap_or_default())))
 }
 
 pub fn install_pecl_blocking(settings: &crate::settings::Settings, folder: &str, name: &str, source: &str, nix: bool) -> Result<String, String> {
