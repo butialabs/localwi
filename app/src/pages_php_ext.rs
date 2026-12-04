@@ -19,10 +19,8 @@ fn ext_row(ui: &mut egui::Ui, e: &PhpExt, busy: bool, action: &mut Option<Action
             if ui.add_enabled_ui(!busy, |ui| ui::toggle(ui, e.on)).inner.clicked() {
                 *action = Some(Action::Toggle(e.name.clone(), !e.on));
             }
-        } else {
-            ui.add_space(34.0);
+            ui.add_space(ui::S2);
         }
-        ui.add_space(ui::S2);
         let name = RichText::new(&e.name).monospace();
         ui.label(if e.installed { name } else { name.color(ui::pal().text_muted) });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -71,7 +69,7 @@ impl App {
                     } else if !e.installed {
                         match crate::catalog::pecl_source(&self.catalog, &folder, &e.name) {
                             Some((src, nix)) => {
-                                if ui.add_enabled_ui(!busy, |ui| ui::secondary(ui, "Download and install")).inner.clicked() {
+                                if ui.add_enabled_ui(!busy, |ui| ui::secondary(ui, "Install")).inner.clicked() {
                                     return Some(Action::Install(e.name.clone(), src, nix));
                                 }
                             }
