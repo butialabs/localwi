@@ -10,6 +10,29 @@ enum Action {
     Install(String, String, bool),
 }
 
+const EXT_ROW_H: f32 = 34.0;
+
+fn ext_row(ui: &mut egui::Ui, e: &PhpExt, busy: bool, action: &mut Option<Action>, right: impl FnOnce(&mut egui::Ui) -> Option<Action>) {
+    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), EXT_ROW_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.set_min_height(EXT_ROW_H);
+        if e.installed {
+            if ui.add_enabled_ui(!busy, |ui| ui::toggle(ui, e.on)).inner.clicked() {
+                *action = Some(Action::Toggle(e.name.clone(), !e.on));
+            }
+        } else {
+            ui.add_space(34.0);
+        }
+        ui.add_space(ui::S2);
+        let name = RichText::new(&e.name).monospace();
+        ui.label(if e.installed { name } else { name.color(ui::pal().text_muted) });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if let Some(a) = right(ui) {
+                *action = Some(a);
+            }
+        });
+    });
+}
+
 impl App {
     pub(crate) fn php_ext_card(&mut self, ui: &mut egui::Ui) {
         let versions = services::versions(&self.settings, ServiceKind::Php);
@@ -37,21 +60,19 @@ impl App {
             });
             ui.label(ui::muted("Turned on and off in this version's php.ini; PHP restarts to load the change"));
             ui.add_space(ui::S3);
+            // php_extensions lists them in alphabetical order.
             ui.label(RichText::new("PECL").family(ui::semibold()));
+            ui.add_space(ui::S1);
             for e in exts.iter().filter(|e| e.pecl) {
-                ui.horizontal(|ui| {
-                    ui.add_sized([140.0, ui::ROW_H], egui::Label::new(RichText::new(&e.name).monospace()).truncate());
-                    if busy && self.php_ext_installing == (folder.clone(), e.name.clone()) {
+                let installing = busy && self.php_ext_installing == (folder.clone(), e.name.clone());
+                ext_row(ui, e, busy, &mut action, |ui| {
+                    if installing {
                         ui::busy_label(ui, "Installing");
-                    } else if e.installed {
-                        if ui.add_enabled_ui(!busy, |ui| ui::toggle(ui, e.on)).inner.clicked() {
-                            action = Some(Action::Toggle(e.name.clone(), !e.on));
-                        }
-                    } else {
+                    } else if !e.installed {
                         match crate::catalog::pecl_source(&self.catalog, &folder, &e.name) {
                             Some((src, nix)) => {
-                                if ui.add_enabled_ui(!busy, |ui| ui::secondary(ui, "Install")).inner.clicked() {
-                                    action = Some(Action::Install(e.name.clone(), src, nix));
+                                if ui.add_enabled_ui(!busy, |ui| ui::secondary(ui, "Download and install")).inner.clicked() {
+                                    return Some(Action::Install(e.name.clone(), src, nix));
                                 }
                             }
                             None => {
@@ -59,11 +80,13 @@ impl App {
                             }
                         }
                     }
+                    None
                 });
             }
             let bundled: Vec<&PhpExt> = exts.iter().filter(|e| !e.pecl).collect();
-            ui.add_space(ui::S3);
+            ui.add_space(ui::S4);
             ui.label(RichText::new(crate::i18n::trs("Included with PHP")).family(ui::semibold()));
+            ui.add_space(ui::S1);
             if bundled.is_empty() {
                 if cfg!(windows) {
                     ui.label(ui::muted("No extensions found in this version's ext folder"));
@@ -72,18 +95,9 @@ impl App {
                 }
                 return;
             }
-            ui.horizontal_wrapped(|ui| {
-                for e in bundled {
-                    ui.allocate_ui(egui::vec2(190.0, ui::ROW_H), |ui| {
-                        ui.horizontal(|ui| {
-                            if ui.add_enabled_ui(!busy, |ui| ui::toggle(ui, e.on)).inner.clicked() {
-                                action = Some(Action::Toggle(e.name.clone(), !e.on));
-                            }
-                            ui.add_sized([140.0, ui::ROW_H], egui::Label::new(RichText::new(&e.name).monospace()).truncate());
-                        });
-                    });
-                }
-            });
+            for e in bundled {
+                ext_row(ui, e, busy, &mut action, |_| None);
+            }
         });
         if picked != folder || self.php_ext_folder.is_none() {
             self.php_ext_folder = Some(picked);
