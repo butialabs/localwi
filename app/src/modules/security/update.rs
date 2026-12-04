@@ -151,6 +151,7 @@ impl Tools {
                 c.arg(phar);
                 if let Some(d) = php.parent() {
                     c.env("PHPRC", crate::services::php_ini_dir(d));
+                    c.envs(crate::services::php_openssl_env(d));
                 }
                 c.env("COMPOSER_NO_INTERACTION", "1");
                 c

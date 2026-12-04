@@ -72,6 +72,7 @@ pub fn shims_for(settings: &Settings, kind: ServiceKind) -> Vec<(String, String)
             ServiceKind::Php => {
                 if let Some(d) = exe.parent() {
                     bat += &format!("set \"PHPRC={}\"\r\n", d.display());
+                    bat += &openssl_sets(d);
                 }
             }
             ServiceKind::Nginx => {
@@ -96,6 +97,7 @@ pub fn shims_for(settings: &Settings, kind: ServiceKind) -> Vec<(String, String)
                 let mut dbg = String::from("@echo off\r\nsetlocal\r\nset \"XDEBUG_TRIGGER=1\"\r\n");
                 if let Some(dir) = exe.parent() {
                     dbg += &format!("set \"PHPRC={}\"\r\n", dir.display());
+                    dbg += &openssl_sets(dir);
                 }
                 dbg += &format!("\"{}\"{d} %*\r\n", exe.display());
                 out.push(("php-debug".to_string(), dbg));
@@ -103,6 +105,10 @@ pub fn shims_for(settings: &Settings, kind: ServiceKind) -> Vec<(String, String)
         }
     }
     out
+}
+
+pub fn openssl_sets(php_dir: &Path) -> String {
+    services::php_openssl_env(php_dir).iter().map(|(k, v)| format!("set \"{k}={}\"\r\n", v.display().to_string().replace('%', "%%"))).collect()
 }
 
 /// macOS: sh scripts running the version's program with the same settings.

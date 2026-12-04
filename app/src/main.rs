@@ -1450,7 +1450,8 @@ impl App {
             self.notify_error(crate::trf!("Port {port} is already in use, so \"{name}\" wasn't started.", port = site.app_port, name = site.name));
             return;
         }
-        let mut env = site.env_vars();
+        let mut env = self.php_env_for(Some(&site));
+        env.extend(site.env_vars());
         if site.kind == SiteKind::NodeProxy {
             env.insert(0, ("PORT".into(), site.app_port.to_string()));
             env.insert(1, ("HOST".into(), "127.0.0.1".into()));
@@ -1522,7 +1523,9 @@ impl App {
         let cwd = p.cwd.clone().unwrap_or_else(|| self.settings.root.clone());
         let safe: String = p.name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
         let log = settings::app_data_dir().join("logs").join(format!("procfile-{safe}.log"));
-        match procfile::run(&p.command, &cwd, &p.env, &self.tool_path(), &log) {
+        let mut env = self.php_env_for(None);
+        env.extend(p.env.iter().cloned());
+        match procfile::run(&p.command, &cwd, &env, &self.tool_path(), &log) {
             Ok(c) => {
                 self.add_log(format!("Procfile · {} started (PID {})", p.name, c.id()));
                 self.apps.insert(key, c);
@@ -1552,7 +1555,7 @@ impl App {
                     schedule: t.schedule.clone(),
                     command: t.command.clone(),
                     cwd: PathBuf::from(&s.root),
-                    env: s.env_vars(),
+                    env: self.php_env_for(Some(s)).into_iter().chain(s.env_vars()).collect(),
                     path_first: services::site_php_extra(&self.settings, s)
                         .and_then(|f| services::php_dir(&self.settings, &f))
                         .map(|d| services::php_path_dir(&d).display().to_string())
@@ -1571,7 +1574,7 @@ impl App {
                     schedule: sched,
                     command: cmd,
                     cwd: self.settings.root.clone(),
-                    env: Vec::new(),
+                    env: self.php_env_for(None),
                     path_first: String::new(),
                     log: settings::app_data_dir().join("logs").join("cron-localwi.log"),
                     skip_if_cronical: true,
@@ -1698,6 +1701,14 @@ impl App {
         self.tool_path_for(None)
     }
 
+    fn php_env_for(&self, site: Option<&Site>) -> Vec<(String, String)> {
+        let dir = site
+            .and_then(|s| services::site_php_extra(&self.settings, s))
+            .and_then(|f| services::php_dir(&self.settings, &f))
+            .or_else(|| services::exe_path(&self.settings, ServiceKind::Php).and_then(|e| e.parent().map(Path::to_path_buf)));
+        dir.map(|d| services::php_openssl_env(&d).into_iter().map(|(k, v)| (k.to_string(), v.display().to_string())).collect()).unwrap_or_default()
+    }
+
     /// PATH for a project's commands: its PHP version first, when set.
     fn tool_path_for(&self, site: Option<&Site>) -> String {
         let mut dirs: Vec<PathBuf> = Vec::new();
@@ -1740,6 +1751,7 @@ impl App {
         let mut c = crate::services::system_cmd("cmd");
         let site = self.sites.iter().find(|s| Path::new(&s.root) == dir);
         c.current_dir(dir).env("PATH", self.tool_path_for(site));
+        c.envs(self.php_env_for(site));
         // Commands typed here don't resolve from the project folder before PATH either.
         c.env("NoDefaultCurrentDirectoryInExePath", "1");
         // Full path to cmd.exe: it looks in the current folder first, and a project may hold a cmd.bat.

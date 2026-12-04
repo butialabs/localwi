@@ -59,6 +59,7 @@ impl Wp {
             .env("PAGER", "cat");
         if let Some(d) = self.php.parent() {
             c.env("PHPRC", services::php_ini_dir(d));
+            c.envs(services::php_openssl_env(d));
         }
         capture_all(c, limit, self.cancel.as_ref())
     }
@@ -104,6 +105,7 @@ pub fn write_shim(settings: &Settings) -> Result<PathBuf, String> {
     }
     if let Some(d) = w.php.parent() {
         text += &format!("set \"PHPRC={}\"\r\n", bat(d));
+        text += &crate::shims::openssl_sets(d);
     }
     let phar = w.phar.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_else(|| "wp-cli.phar".into());
     text += &format!("\"{}\" \"%~dp0{phar}\" %*\r\n", bat(&w.php));

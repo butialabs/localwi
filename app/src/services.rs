@@ -267,6 +267,7 @@ fn php_args(cmd: &mut Command, exe_dir: &Path, port: u16) {
     cmd.arg("-b").arg(format!("127.0.0.1:{port}"));
     // php-cgi quits after 500 requests unless told otherwise.
     cmd.env("PHP_FCGI_MAX_REQUESTS", "0");
+    cmd.envs(php_openssl_env(exe_dir));
     // macOS: a parent and this many children in one process group, ended together.
     // Windows gets separate loopback listeners.
     if cfg!(unix) {
@@ -323,6 +324,26 @@ pub fn php_ini_path(exe_dir: &Path) -> PathBuf {
 /// PHPRC folder for the php-cgi in `exe_dir`.
 pub fn php_ini_dir(exe_dir: &Path) -> PathBuf {
     php_ini_path(exe_dir).parent().map(Path::to_path_buf).unwrap_or_else(|| exe_dir.to_path_buf())
+}
+
+pub fn php_openssl_env(exe_dir: &Path) -> Vec<(&'static str, PathBuf)> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    openssl_env_in(exe_dir)
+}
+
+fn openssl_env_in(exe_dir: &Path) -> Vec<(&'static str, PathBuf)> {
+    let ssl = exe_dir.join("extras").join("ssl");
+    let cnf = ssl.join("openssl.cnf");
+    if !cnf.is_file() {
+        return Vec::new();
+    }
+    let mut out = vec![("OPENSSL_CONF", cnf)];
+    if ssl.join("legacy.dll").is_file() {
+        out.push(("OPENSSL_MODULES", ssl));
+    }
+    out
 }
 
 /// The folder put on PATH for `php`. Windows: its own folder. macOS: a folder with a `php`
@@ -1589,6 +1610,19 @@ mod start_args_tests {
         assert!(!assign_php_ports(&mut settings, &folders, &[1025, 1026]));
     }
 
+    #[test]
+    fn openssl_env_points_at_the_versions_own_config() {
+        let tmp = std::env::temp_dir().join(format!("localwi-openssl-{}", std::process::id()));
+        let ssl = tmp.join("extras").join("ssl");
+        fs::create_dir_all(&ssl).unwrap();
+        assert!(openssl_env_in(&tmp).is_empty());
+        fs::write(ssl.join("openssl.cnf"), "").unwrap();
+        assert_eq!(openssl_env_in(&tmp), vec![("OPENSSL_CONF", ssl.join("openssl.cnf"))]);
+        fs::write(ssl.join("legacy.dll"), "").unwrap();
+        assert_eq!(openssl_env_in(&tmp)[1], ("OPENSSL_MODULES", ssl.clone()));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
     /// Needs a PHP in C:\localwi: Localwi's php.ini makes php.exe load mysqli, pdo_mysql, mbstring
     /// and opcache. Run with: cargo test -- --ignored
     #[test]
@@ -1609,7 +1643,17 @@ mod start_args_tests {
         let out = Command::new(dir.join("php.exe")).arg("-c").arg(&ini).arg("-m").output().unwrap();
         let mods = String::from_utf8_lossy(&out.stdout).to_lowercase();
         let errs = String::from_utf8_lossy(&out.stderr).to_string();
+        let key = Command::new(dir.join("php.exe"))
+            .arg("-c")
+            .arg(&ini)
+            .args(["-r", "var_dump(openssl_pkey_new() !== false);"])
+            .env_remove("OPENSSL_CONF")
+            .envs(php_openssl_env(&dir))
+            .output()
+            .unwrap();
         let _ = fs::remove_dir_all(&tmp);
+        let key_out = String::from_utf8_lossy(&key.stdout);
+        assert!(key_out.contains("bool(true)"), "openssl_pkey_new failed:\n{key_out}{}", String::from_utf8_lossy(&key.stderr));
         for m in [
             "mysqli",
             "pdo_mysql",
