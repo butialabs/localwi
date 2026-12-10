@@ -89,7 +89,7 @@ impl<'a> Repo<'a> {
             return Ok(self.dirty(&[".".to_string()]));
         }
         match self.dirty(scope).first() {
-            Some(f) => Err(format!("{} has uncommitted changes ({f}). Commit or discard them first.", scope[0])),
+            Some(f) => Err(format!("{f} has uncommitted changes. Commit or discard them first.")),
             None => Ok(Vec::new()),
         }
     }

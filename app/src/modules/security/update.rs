@@ -303,6 +303,33 @@ pub fn update_project(
         rec.items.push(res);
     }
 
+    // Direct Composer packages that failed one by one (each held back by the others): together.
+    for dev in [false, true] {
+        let idx: Vec<usize> = rec
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.item.eco == Eco::Composer && r.item.direct && r.item.dev == dev && r.status == ItemStatus::Failed && !r.output.is_empty())
+            .map(|(i, _)| i)
+            .collect();
+        if idx.len() < 2 {
+            continue;
+        }
+        let group: Vec<Item> = idx.iter().map(|&i| rec.items[i].item.clone()).collect();
+        step(&format!("Updating together: {}", group.iter().map(|i| i.name.as_str()).collect::<Vec<_>>().join(", ")));
+        let results = update_together(tools, repo.as_ref(), root, &group);
+        commits += usize::from(results.iter().any(|r| r.sha.is_some()));
+        for (i, mut new) in idx.into_iter().zip(results) {
+            let old = &rec.items[i];
+            new.output = format!("{}\n--- Alone it failed: {}\n--- Then together with the others:\n\n{}", old.output, old.error.clone().unwrap_or_default(), new.output);
+            if new.status == ItemStatus::Failed {
+                new.error = Some(format!("{} Together with the others: {}", old.error.clone().unwrap_or_default(), new.error.unwrap_or_default()));
+            }
+            crate::modules::keep_tail(&mut new.output, KEEP_OUTPUT);
+            rec.items[i] = new;
+        }
+    }
+
     if mode == GitMode::CommitPush && commits > 0 {
         if let Some(r) = &repo {
             step("Pushing");
@@ -334,6 +361,136 @@ pub fn update_project(
     rec
 }
 
+/// Manifest and lock file as they were before an item.
+struct Snapshot {
+    manifest: Option<String>,
+    lock: Option<String>,
+}
+
+impl Snapshot {
+    fn take(root: &Path, eco: Eco) -> Snapshot {
+        Snapshot { manifest: fs::read_to_string(root.join(eco.manifest())).ok(), lock: fs::read_to_string(root.join(eco.lock())).ok() }
+    }
+}
+
+/// After a failure: the manifest and lock back as they were, and the packages installed from it,
+/// so the next item starts clean (git would refuse it otherwise).
+fn put_back(tools: &Tools, root: &Path, eco: Eco, before: &Snapshot, res: &mut ItemResult) {
+    let now = Snapshot::take(root, eco);
+    if now.manifest == before.manifest && now.lock == before.lock {
+        return;
+    }
+    for (f, text) in [(eco.manifest(), &before.manifest), (eco.lock(), &before.lock)] {
+        let r = match text {
+            Some(t) => fs::write(root.join(f), t),
+            None => fs::remove_file(root.join(f)).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }),
+        };
+        if let Err(e) = r {
+            res.output += &format!("Couldn't put {f} back: {e}\n");
+        }
+    }
+    let args: &[&str] = match eco {
+        Eco::Composer => &["install", "--no-interaction"],
+        Eco::Npm => &["install", "--no-audit", "--no-fund"],
+    };
+    let o = tools.run(eco, root, args);
+    res.output += &format!("{} and {} put back as before the update.\n$ {} {}\n{}\n", eco.manifest(), eco.lock(), eco.key(), args.join(" "), o.text());
+}
+
+/// "^5" from "5.4.0".
+fn major_constraint(v: &str) -> String {
+    format!("^{}", scan::clean_version(v).split('.').next().unwrap_or_default())
+}
+
+/// Composer packages that only move together (pest, its Laravel plugin and PHPUnit): one require
+/// with each one's major, then `bump` to raise the constraints to what was installed. One commit.
+fn update_together(tools: &Tools, repo: Option<&Repo>, root: &Path, items: &[Item]) -> Vec<ItemResult> {
+    let eco = Eco::Composer;
+    let mut results: Vec<ItemResult> = items.iter().map(ItemResult::new).collect();
+    let fail_all = |mut results: Vec<ItemResult>, e: String| {
+        for r in &mut results {
+            r.error = Some(e.clone());
+        }
+        results
+    };
+    if items.iter().any(|i| !super::upstream::safe_name(eco, &i.name) || !scan::clean_version(&i.to).starts_with(|c: char| c.is_ascii_digit())) {
+        return fail_all(results, "That package name or version can't be passed to the package manager.".into());
+    }
+    let scope: Vec<String> = files(eco).iter().map(|f| f.to_string()).collect();
+    if let Some(r) = repo {
+        if let Err(e) = r.prepare(&scope, false) {
+            return fail_all(results, e);
+        }
+    }
+    let before = Snapshot::take(root, eco);
+    let mut args: Vec<String> = vec!["require".into()];
+    args.extend(items.iter().map(|i| format!("{}:{}", i.name, major_constraint(&i.to))));
+    args.extend(["--update-with-all-dependencies".into(), "--no-interaction".into()]);
+    if items.iter().all(|i| i.dev) {
+        args.push("--dev".into());
+    }
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    let o = tools.run(eco, root, &a);
+    let mut output = format!("$ composer {}\n{}\n\n", args.join(" "), o.text());
+    if !o.ok {
+        let mut tmp = ItemResult::new(&items[0]);
+        put_back(tools, root, eco, &before, &mut tmp);
+        output += &tmp.output;
+        let e = error_line(&o);
+        for r in &mut results {
+            r.output = output.clone();
+        }
+        return fail_all(results, e);
+    }
+    let mut bump = vec!["bump"];
+    bump.extend(items.iter().map(|i| i.name.as_str()));
+    let b = tools.run(eco, root, &bump);
+    output += &format!("$ composer {}\n{}\n\n", bump.join(" "), b.text());
+    let manifest_changed = Snapshot::take(root, eco).manifest != before.manifest;
+
+    let mut done = Vec::new();
+    for r in &mut results {
+        r.output = output.clone();
+        r.manifest_changed = manifest_changed;
+        r.now = installed(root, eco, &r.item.name, true);
+        let changed = r.now.as_deref().is_some_and(|n| status::compare(n, &r.item.from).is_gt());
+        if let Some(now) = r.now.as_deref().filter(|n| status::compare(n, &r.item.to).is_lt()) {
+            r.error = Some(format!("It's on {now}, not {}: the others' requirements hold it back.", r.item.to));
+        }
+        if changed {
+            r.status = ItemStatus::Done;
+            done.push(format!("{} to {}", r.item.name, r.now.clone().unwrap_or_default()));
+        } else {
+            r.status = ItemStatus::Skipped;
+        }
+    }
+    if done.is_empty() {
+        return results;
+    }
+    if let Some(r) = repo {
+        let advisories: Vec<&str> = items.iter().filter_map(|i| i.advisory.as_deref()).collect();
+        let msg = if advisories.is_empty() {
+            format!("Update {}", done.join(", "))
+        } else {
+            format!("Security: update {} ({})", done.join(", "), advisories.join(", "))
+        };
+        match r.commit(&msg, &scope, &[]) {
+            Ok(sha) => {
+                for res in results.iter_mut().filter(|x| x.status == ItemStatus::Done) {
+                    res.sha = sha.clone();
+                }
+            }
+            Err(e) => {
+                for res in &mut results {
+                    res.status = ItemStatus::Failed;
+                }
+                return fail_all(results, e);
+            }
+        }
+    }
+    results
+}
+
 fn update_item(tools: &Tools, repo: Option<&Repo>, root: &Path, it: &Item) -> ItemResult {
     let mut res = ItemResult::new(it);
     let fail = |mut res: ItemResult, e: String| {
@@ -349,7 +506,8 @@ fn update_item(tools: &Tools, repo: Option<&Repo>, root: &Path, it: &Item) -> It
             return fail(res, e);
         }
     }
-    let manifest_before = fs::read_to_string(root.join(it.eco.manifest())).unwrap_or_default();
+    let before = Snapshot::take(root, it.eco);
+    let manifest_before = before.manifest.clone().unwrap_or_default();
     let target = it.to.clone();
     // Still below the wanted version: every copy for a transitive fix, the top one otherwise.
     let below = |root: &Path| -> bool {
@@ -394,6 +552,8 @@ fn update_item(tools: &Tools, repo: Option<&Repo>, root: &Path, it: &Item) -> It
     res.now = if it.direct { installed(root, it.eco, &it.name, true) } else { lowest(root, it.eco, &it.name) };
     res.manifest_changed = fs::read_to_string(root.join(it.eco.manifest())).unwrap_or_default() != manifest_before;
     if !o.ok {
+        // Composer reverts only its last command: the update before it may have changed the lock.
+        put_back(tools, root, it.eco, &before, &mut res);
         return fail(res, error_line(&o));
     }
     let changed = res.now.as_deref().is_some_and(|n| status::compare(n, &it.from).is_gt());
@@ -405,6 +565,7 @@ fn update_item(tools: &Tools, repo: Option<&Repo>, root: &Path, it: &Item) -> It
             format!("It's on {now}, not {target}: the packages that bring it allow no newer version. Update them first.")
         };
         if !changed {
+            put_back(tools, root, it.eco, &before, &mut res);
             return fail(res, why);
         }
         res.error = Some(why);
@@ -519,6 +680,43 @@ mod tests {
         };
         assert_eq!(rec.summary(), "1 updated, 1 failed; tests failed");
         assert!(rec.failed());
+    }
+
+    #[test]
+    fn majors_for_a_joint_require() {
+        assert_eq!(major_constraint("5.4.0"), "^5");
+        assert_eq!(major_constraint("v13.5.2"), "^13");
+    }
+
+    /// Needs Composer (LOCALWI_PHP, LOCALWI_COMPOSER) and LOCALWI_SINTONIZA=<a copy of a project with
+    /// pest 4 / phpunit 12>: pest, its Laravel plugin and PHPUnit fail alone and move together.
+    #[test]
+    #[ignore]
+    fn real_composer_joint_major() {
+        let php = PathBuf::from(std::env::var("LOCALWI_PHP").expect("LOCALWI_PHP"));
+        let phar = PathBuf::from(std::env::var("LOCALWI_COMPOSER").expect("LOCALWI_COMPOSER"));
+        let root = PathBuf::from(std::env::var("LOCALWI_SINTONIZA").expect("LOCALWI_SINTONIZA"));
+        let tools = Tools { composer: Some((php, phar)), npm: None, path: std::env::var("PATH").unwrap_or_default() };
+        let it = |name: &str, from: &str, to: &str| Item {
+            eco: Eco::Composer,
+            name: name.into(),
+            from: from.into(),
+            to: to.into(),
+            dev: true,
+            direct: true,
+            advisory: None,
+        };
+        let items = vec![
+            it("pestphp/pest", "4.7.8", "5.4.0"),
+            it("pestphp/pest-plugin-laravel", "4.1.0", "5.0.1"),
+            it("phpunit/phpunit", "12.5.33", "13.5.2"),
+        ];
+        let rec = update_project(&tools, None, "t", &root, items, GitMode::None, false, &|s| eprintln!("{s}"));
+        for r in &rec.items {
+            eprintln!("{} {:?} now={:?} err={:?}", r.item.name, r.status, r.now, r.error);
+        }
+        assert!(rec.items.iter().all(|r| r.status == ItemStatus::Done), "all three moved together");
+        assert!(fs::read_to_string(root.join("composer.json")).unwrap().contains("\"pestphp/pest\": \"^5."));
     }
 
     /// Needs Composer (LOCALWI_PHP=php.exe, LOCALWI_COMPOSER=composer.phar): an exact constraint on
