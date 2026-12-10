@@ -94,6 +94,11 @@ impl<'a> Repo<'a> {
         }
     }
 
+    /// In .gitignore (a pathspec naming it would make `git add` fail).
+    pub fn ignored(&self, path: &str) -> bool {
+        self.run(&["check-ignore", "-q", "--", path]).is_ok()
+    }
+
     /// Relative to the repository's top.
     pub fn dirty(&self, spec: &[String]) -> Vec<String> {
         let mut args = vec!["status", "--porcelain", "-z", "--untracked-files=all", "--"];
@@ -206,6 +211,35 @@ mod tests {
         r.revert(&[sha.as_str()]).unwrap();
         assert_eq!(fs::read_to_string(root.join("composer.lock")).unwrap().trim(), "1");
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn commit_past_crlf_warning_and_ignored_exclude() {
+        let Some(git) = crate::git::git_bin(Path::new("")) else {
+            eprintln!("git not found: skipped");
+            return;
+        };
+        let root = std::env::temp_dir().join(format!("localwi-gitops-crlf-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("wp-content/upgrade")).unwrap();
+        let g = |args: &[&str]| crate::git::act(&git, &root, args, Duration::from_secs(60)).unwrap();
+        g(&["init", "-q", "-b", "main"]);
+        g(&["config", "core.autocrlf", "true"]);
+        g(&["config", "core.safecrlf", "warn"]);
+        fs::write(root.join(".gitignore"), "wp-content/upgrade/\n").unwrap();
+        fs::write(root.join("wp-activate.php"), "a\n").unwrap();
+        g(&["add", "-A"]);
+        g(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "first"]);
+
+        fs::write(root.join("wp-activate.php"), "b\n").unwrap();
+        fs::write(root.join("wp-content/upgrade/tmp.zip"), "x").unwrap();
+        let r = Repo::open(&git, &root).unwrap();
+        assert!(r.ignored("wp-content/upgrade"));
+        // The old exclude, kept as the fallback: the ignored error is recognised behind the warning.
+        let sha = r.commit("update wp 7.2", &[".".to_string()], &[":(exclude)wp-content/upgrade".to_string()]).unwrap();
+        assert!(sha.is_some(), "committed");
+        assert!(r.dirty(&["wp-activate.php".to_string()]).is_empty());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -573,8 +573,11 @@ fn update_item(wp: &Wp, repo: Option<&Repo>, root: &Path, backup: &Path, it: &It
         let version = res.now.clone().unwrap_or_default();
         // Again: the update may have brought the first translations.
         let mut excludes: Vec<String> = exclude.iter().map(|p| format!(":(top,exclude,literal){p}")).collect();
-        // WordPress's scratch folder during updates.
-        excludes.push(":(exclude)wp-content/upgrade".into());
+        // WordPress's scratch folder during updates. Named only when not ignored: git add fails on
+        // a pathspec naming an ignored path.
+        if !r.ignored("wp-content/upgrade") {
+            excludes.push(":(exclude)wp-content/upgrade".into());
+        }
         match r.commit(&it.kind.commit_message(&it.slug, &version), &scope(root, it.kind, &it.slug), &excludes) {
             Ok(sha) => res.sha = sha,
             Err(e) => return fail(res, e),

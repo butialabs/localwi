@@ -499,12 +499,15 @@ pub fn comp_status(c: &Component, cache: &Cache) -> (Status, Option<String>) {
     if c.kind == CompKind::MuPlugin {
         return (Status::Unknown, None);
     }
-    let item = cache.items.get(&format!("{}:{}", c.kind.key(), c.slug));
+    let item = if c.not_from_wporg() { None } else { cache.items.get(&format!("{}:{}", c.kind.key(), c.slug)) };
     status::evaluate(c.version.as_deref(), item.and_then(|i| i.latest.as_deref()), c.update.as_deref(), item.is_some_and(|i| i.closed), 1)
 }
 
 pub fn comp_vulns<'a>(c: &Component, cache: &'a Cache) -> Vec<&'a upstream::Vuln> {
     let Some(v) = c.version.as_deref() else { return Vec::new() };
+    if c.not_from_wporg() {
+        return Vec::new();
+    }
     cache.vulns.get(&format!("{}:{}", c.kind.key(), c.slug)).map(|(l, _)| l.iter().filter(|x| x.affects(v)).collect()).unwrap_or_default()
 }
 
@@ -624,7 +627,7 @@ mod tests {
     use super::*;
 
     fn comp(slug: &str, v: &str, status: &str) -> Component {
-        Component { kind: CompKind::Plugin, slug: slug.into(), name: String::new(), version: Some(v.into()), status: status.into(), update: None }
+        Component { kind: CompKind::Plugin, slug: slug.into(), name: String::new(), version: Some(v.into()), status: status.into(), update: None, update_uri: None }
     }
 
     /// Needs a real site: LOCALWI_PHP=<php.exe> LOCALWI_WP_SITE=<folder>
@@ -718,5 +721,23 @@ mod tests {
         assert!(areas.contains(&("Compatibility", "cf7")));
         assert!(areas.contains(&("Plugin", "old")), "closed, inactive: still listed");
         assert!(!areas.iter().any(|(_, s)| *s == "fine"));
+    }
+
+    /// "Update URI: false" (a fork): the wordpress.org plugin with that slug isn't it.
+    #[test]
+    fn a_fork_is_not_compared_with_wporg() {
+        let mut cache = Cache::default();
+        cache.items.insert("plugin:login-with-google".into(), upstream::Item { latest: Some("1.4.5".into()), ..Default::default() });
+        let mut c = comp("login-with-google", "1.4.4", "active");
+        assert_eq!(comp_status(&c, &cache).0, Status::OutdatedMinor);
+        c.update_uri = Some("false".into());
+        assert!(!matches!(comp_status(&c, &cache).0, Status::OutdatedMinor | Status::OutdatedMajor));
+        let a = SiteAudit { method: "wp-cli".into(), components: vec![c.clone()], ..Default::default() };
+        assert!(updatable(&a, &cache).is_empty());
+        // Still on wordpress.org.
+        c.update_uri = Some("https://wordpress.org/plugins/login-with-google/".into());
+        assert!(!c.not_from_wporg());
+        c.update_uri = Some("w.org/plugin/login-with-google".into());
+        assert!(!c.not_from_wporg());
     }
 }

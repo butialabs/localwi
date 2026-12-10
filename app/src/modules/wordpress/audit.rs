@@ -42,11 +42,42 @@ pub struct Component {
     pub status: String,
     /// The update the site reports (covers premium plugins).
     pub update: Option<String>,
+    /// The "Update URI" header: "false" or another server for forks and private plugins.
+    #[serde(default)]
+    pub update_uri: Option<String>,
 }
 
 impl Component {
     pub fn active(&self) -> bool {
         self.status.is_empty() || self.status.starts_with("active") || self.status == "parent" || self.kind == CompKind::MuPlugin
+    }
+
+    pub fn not_from_wporg(&self) -> bool {
+        self.update_uri.as_deref().is_some_and(|u| {
+            let u = u.trim().to_ascii_lowercase();
+            let host = u.trim_start_matches("https://").trim_start_matches("http://");
+            !(host.starts_with("w.org/") || host.starts_with("wordpress.org/"))
+        })
+    }
+}
+
+pub fn update_uri_at(root: &Path, kind: CompKind, slug: &str) -> Option<String> {
+    if !super::update::path_safe(slug) {
+        return None;
+    }
+    let content = root.join("wp-content");
+    match kind {
+        CompKind::Theme => header(&fs::read_to_string(content.join("themes").join(slug).join("style.css")).ok()?, "Update URI"),
+        CompKind::Plugin => {
+            let dir = content.join("plugins").join(slug);
+            let files: Vec<std::path::PathBuf> = if dir.is_dir() {
+                fs::read_dir(&dir).map(|r| r.flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|x| x == "php")).collect()).unwrap_or_default()
+            } else {
+                vec![content.join("plugins").join(format!("{slug}.php"))]
+            };
+            files.iter().filter_map(|f| fs::read_to_string(f).ok()).find(|t| header(t, "Plugin Name").is_some()).and_then(|t| header(&t, "Update URI"))
+        }
+        CompKind::MuPlugin => None,
     }
 }
 
@@ -147,6 +178,7 @@ pub fn scan_files(root: &Path) -> Vec<Component> {
                         version: header(&t, "Version"),
                         status: String::new(),
                         update: None,
+                        update_uri: header(&t, "Update URI"),
                     });
                     break;
                 }
@@ -164,6 +196,7 @@ pub fn scan_files(root: &Path) -> Vec<Component> {
                     version: header(&t, "Version"),
                     status: String::new(),
                     update: None,
+                    update_uri: header(&t, "Update URI"),
                 });
             }
         }
@@ -194,9 +227,12 @@ pub fn inspect_cli(wp: &Wp, root: &Path, a: &mut SiteAudit) -> bool {
                 if status == "dropin" {
                     continue;
                 }
+                let kind = if status == "must-use" { CompKind::MuPlugin } else { CompKind::Plugin };
+                let slug = opt(p, "name").unwrap_or_default();
                 a.components.push(Component {
-                    kind: if status == "must-use" { CompKind::MuPlugin } else { CompKind::Plugin },
-                    slug: opt(p, "name").unwrap_or_default(),
+                    update_uri: update_uri_at(root, kind, &slug),
+                    kind,
+                    slug,
                     name: opt(p, "title").unwrap_or_default(),
                     version: opt(p, "version"),
                     status: if status == "active-network" { "active".into() } else { status },
@@ -215,9 +251,11 @@ pub fn inspect_cli(wp: &Wp, root: &Path, a: &mut SiteAudit) -> bool {
     }
     if let Some(list) = wp.json(root, &["theme", "list", fields, "--skip-plugins", "--skip-themes"]).as_ref().and_then(|v| v.as_array()) {
         for t in list {
+            let slug = opt(t, "name").unwrap_or_default();
             a.components.push(Component {
+                update_uri: update_uri_at(root, CompKind::Theme, &slug),
                 kind: CompKind::Theme,
-                slug: opt(t, "name").unwrap_or_default(),
+                slug,
                 name: opt(t, "title").unwrap_or_default(),
                 version: opt(t, "version"),
                 status: opt(t, "status").unwrap_or_default(),

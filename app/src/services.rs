@@ -1814,6 +1814,14 @@ mod kill_lookup_tests {
     use super::*;
 
     #[test]
+    fn error_line_skips_warnings_and_hints() {
+        let git = "warning: in the working copy of 'a.php', LF will be replaced by CRLF\nThe following paths are ignored by one of your .gitignore files:\nwp-content/upgrade\nhint: Use -f";
+        assert_eq!(error_line(git), "The following paths are ignored by one of your .gitignore files:");
+        assert_eq!(error_line("hint: x\nwarning: only this\n"), "warning: only this");
+        assert_eq!(error_line(""), "it failed");
+    }
+
+    #[test]
     fn listening_port_is_seen_without_connecting() {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
@@ -1916,10 +1924,15 @@ pub fn capture(c: Command, limit: Duration) -> Result<String, String> {
     let p = run_piped(c, limit, &|| false)?;
     match p.ended {
         Ended::Exited(true) => Ok(p.stdout),
-        Ended::Exited(false) => Err(p.stderr.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with("hint:")).unwrap_or("it failed").to_string()),
+        Ended::Exited(false) => Err(error_line(&p.stderr)),
         Ended::TimedOut | Ended::Cancelled => Err("It didn't finish in time.".into()),
         Ended::Lost(e) => Err(e),
     }
+}
+
+pub fn error_line(stderr: &str) -> String {
+    let lines = || stderr.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("hint:"));
+    lines().find(|l| !l.starts_with("warning:")).or_else(|| lines().next()).unwrap_or("it failed").to_string()
 }
 
 /// Relative PATH entries (such as ".") are skipped.
