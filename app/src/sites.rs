@@ -1216,6 +1216,8 @@ pub fn apply_nginx(settings: &Settings, sites: &[Site]) -> Result<usize, NginxEr
     write_nginx_at(&nginx_prefix(), settings, sites).map_err(NginxError::other)
 }
 
+const NGINX_WORKERS: &str = if cfg!(windows) { "1" } else { "auto" };
+
 pub fn write_nginx_at(prefix: &Path, settings: &Settings, sites: &[Site]) -> Result<usize, String> {
     let prefix = prefix.to_path_buf();
     let conf_dir = prefix.join("conf");
@@ -1258,7 +1260,7 @@ pub fn write_nginx_at(prefix: &Path, settings: &Settings, sites: &[Site]) -> Res
     let reject = reject_servers(settings, sites);
     let main = format!(
         "# Written by Localwi. Edit each project in Localwi instead.
-worker_processes  auto;
+worker_processes  {workers};
 error_log  logs/error.log;
 pid        logs/nginx.pid;
 
@@ -1317,6 +1319,7 @@ http {{
     include \"{sites}/*.conf\";
 }}
 ",
+        workers = NGINX_WORKERS,
         local_only = LOCAL_ONLY,
         listen = indent(&service_listen_lines(settings)),
         php = indent(&php_location(&services::default_php_pass(settings), None)),
@@ -1509,6 +1512,18 @@ mod manual_tests {
 
         settings.xdebug = false;
         assert_eq!(conf(&settings), (off_main, off_site));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn windows_gets_a_single_nginx_worker() {
+        let root = std::env::temp_dir().join(format!("localwi-workers-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let settings = crate::settings::Settings::from_ini(root.clone(), &Default::default());
+        write_nginx_at(&root, &settings, &[]).unwrap();
+        let main = fs::read_to_string(root.join("conf").join("nginx.conf")).unwrap();
+        let want = if cfg!(windows) { "worker_processes  1;" } else { "worker_processes  auto;" };
+        assert!(main.lines().any(|l| l == want), "{main}");
         let _ = fs::remove_dir_all(&root);
     }
 
