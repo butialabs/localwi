@@ -1,5 +1,5 @@
 {
-  "_about": "Index of the version lists, one file per service in catalog/. Built into the app and synced from the main branch, so a new version only needs a change to its file. Format: app/packaging/README.md.",
+  "_about": "Index of the version lists, one file per service in catalog/. Built into the app and synced from the main branch, so a new version only needs a change to its file. How to add one: README.md, Contributing.",
   "schema": 2,
   "platforms": [
     "windows-x64",

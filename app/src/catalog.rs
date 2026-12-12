@@ -575,10 +575,26 @@ pub fn install_blocking(pkg: &Package, root: &Path, data_dir: &Path, protect_dat
 
 // ---------------------------------------------------------------- Xdebug
 
+fn php_build(folder: &str) -> Option<String> {
+    let lower = folder.to_lowercase();
+    let (version, build) = lower.strip_prefix("php-")?.split_once('-')?;
+    let mut nums = version.split('.');
+    let (major, minor) = (nums.next()?, nums.next()?);
+    build.contains("win32").then(|| format!("{major}.{minor}-{build}"))
+}
+
+fn php_ext_source(list: &[Package], folder: &str, source: impl Fn(&Package) -> Option<String>) -> Option<(String, bool)> {
+    let php = || list.iter().filter(|p| p.service == ServiceKind::Php.def().key);
+    if let Some(p) = php().find(|p| p.folder == folder) {
+        return source(p).map(|s| (s, p.nix));
+    }
+    let build = php_build(folder)?;
+    php().filter(|p| !p.nix && php_build(&p.folder).as_deref() == Some(build.as_str())).find_map(|p| source(p).map(|s| (s, false)))
+}
+
 /// Where Xdebug for an installed PHP version folder comes from: (source, is a Nix reference).
 pub fn xdebug_source(c: &Shared, folder: &str) -> Option<(String, bool)> {
-    let g = c.lock().ok()?;
-    g.packages.iter().find(|p| p.service == ServiceKind::Php.def().key && p.folder == folder).and_then(|p| p.xdebug.clone().map(|x| (x, p.nix)))
+    php_ext_source(&c.lock().ok()?.packages, folder, |p| p.xdebug.clone())
 }
 
 /// Xdebug into the version's folder (see services::xdebug_install_dir); php.ini is left alone,
@@ -643,9 +659,7 @@ fn copy_ext_dll(staging: &Path, name: &str, ext: &Path) -> Result<PathBuf, Strin
 
 pub fn pecl_source(c: &Shared, folder: &str, name: &str) -> Option<(String, bool)> {
     static BUILTIN_PHP: std::sync::OnceLock<Vec<Package>> = std::sync::OnceLock::new();
-    let find = |list: &[Package]| {
-        list.iter().find(|p| p.service == ServiceKind::Php.def().key && p.folder == folder).and_then(|p| p.pecl.get(name).map(|s| (s.clone(), p.nix)))
-    };
+    let find = |list: &[Package]| php_ext_source(list, folder, |p| p.pecl.get(name).cloned());
     let synced = c.lock().ok().and_then(|g| find(&g.packages));
     synced.or_else(|| find(BUILTIN_PHP.get_or_init(|| BUILTIN.iter().find(|(k, _)| *k == "php").and_then(|(k, t)| parse_service(k, t)).unwrap_or_default())))
 }
@@ -1327,6 +1341,26 @@ mod tests {
         assert!(m[0].nix);
         assert_eq!(m[0].url, crate::trf!("github:NixOS/nixpkgs/{rev}#php84^out", rev));
         assert!(parse_for("php", &file, "windows-x64").unwrap().is_empty());
+    }
+
+    /// A PHP replaced in the lists by a newer patch still finds its extensions.
+    #[test]
+    fn extensions_of_a_replaced_php() {
+        let x = "https://downloads.php.net/~windows/pecl/releases/xdebug/3.5.3/php_xdebug-3.5.3-8.4-nts-vs17-x64.zip";
+        let file = format!(
+            r#"{{"service":"php","packages":[
+            {{"name":"PHP","version":"8.4.28","downloads":{{"windows-x64":{{"url":"https://windows.php.net/a.zip","folder":"php-8.4.28-nts-Win32-vs17-x64","xdebug":"{x}"}}}}}}]}}"#
+        );
+        let list = parse_for("php", &file, "windows-x64").unwrap();
+        let find = |folder: &str| php_ext_source(&list, folder, |p| p.xdebug.clone());
+        let hit = Some((x.to_string(), false));
+        assert_eq!(find("php-8.4.28-nts-Win32-vs17-x64"), hit);
+        assert_eq!(find("php-8.4.12-nts-Win32-vs17-x64"), hit, "same build, older patch");
+        for other in
+            ["php-8.3.14-nts-Win32-vs17-x64", "php-8.4.12-nts-Win32-vs16-x64", "php-8.4.12-Win32-vs17-x64", "php-8.4.12-nts-Win32-vs17-x86", "php-8.4.12"]
+        {
+            assert_eq!(find(other), None, "{other}");
+        }
     }
 
     #[cfg(windows)]

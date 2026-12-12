@@ -18,12 +18,6 @@
       "downloads": {
         "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/f68407657ad294471eb4b2e65d193df26edf729f.tar.gz", "nix": "redis", "folder": "redis-8.8.4"}
       }
-    },
-    {
-      "name": "Redis", "version": "8.6.4",
-      "downloads": {
-        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/b6018f87da91d19d0ab4cf979885689b469cdd41.tar.gz", "nix": "redis", "folder": "redis-8.6.4"}
-      }
     }
   ]
 }

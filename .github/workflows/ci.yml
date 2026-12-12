@@ -80,13 +80,18 @@ jobs:
             }
           }
 
+      - name: Catalog updater's tests
+        if: matrix.test
+        shell: bash
+        run: node --test tools/update-catalog/*.test.mjs
+
       - name: Self-test
         if: matrix.test
         shell: pwsh
         run: |
           cargo build --locked --target ${{ matrix.target }}
           $w = Join-Path $env:RUNNER_TEMP 'selftest'
-          $p = Start-Process -FilePath "target/${{ matrix.target }}/debug/localwi.exe" -ArgumentList @('--selftest', $w, '--services', 'nginx,php,mysql,redis,memcached,mailpit', '--web-ports', '8080,8443') -Wait -PassThru -NoNewWindow
+          $p = Start-Process -FilePath "target/${{ matrix.target }}/debug/localwi.exe" -ArgumentList @('--selftest', $w, '--services', 'nginx,php,mysql,postgresql,mongodb,redis,memcached,mailpit,rustfs', '--web-ports', '8080,8443') -Wait -PassThru -NoNewWindow
           Get-Content (Join-Path $w 'selftest-report.txt')
           if ($p.ExitCode -ne 0) { throw "self-test: $($p.ExitCode) check(s) failed" }
 

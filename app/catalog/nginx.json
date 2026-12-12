@@ -8,27 +8,9 @@
       }
     },
     {
-      "name": "Nginx", "version": "1.28.0",
-      "downloads": {
-        "windows-x64": {"url": "https://nginx.org/download/nginx-1.28.0.zip", "folder": "nginx-1.28.0"}
-      }
-    },
-    {
-      "name": "Nginx", "version": "1.26.3",
-      "downloads": {
-        "windows-x64": {"url": "https://nginx.org/download/nginx-1.26.3.zip", "folder": "nginx-1.26.3"}
-      }
-    },
-    {
       "name": "Nginx", "version": "1.30.6",
       "downloads": {
         "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/f68407657ad294471eb4b2e65d193df26edf729f.tar.gz", "nix": "nginx", "folder": "nginx-1.30.6"}
-      }
-    },
-    {
-      "name": "Nginx", "version": "1.28.3",
-      "downloads": {
-        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/b6018f87da91d19d0ab4cf979885689b469cdd41.tar.gz", "nix": "nginx", "folder": "nginx-1.28.3"}
       }
     }
   ]

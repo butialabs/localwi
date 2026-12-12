@@ -152,6 +152,10 @@ service version. Pull requests are welcome; run `cargo test` first and keep UI t
 
 - New service versions: edit the service's file in [`app/catalog/`](app/catalog) with the
   official download URL. CI rejects any site not in `OFFICIAL_SOURCES` (`app/src/catalog.rs`).
+  The lists keep one version per major (`X.Y` for PHP, MySQL, MariaDB and MongoDB, `X` for the rest).
+- A [weekly workflow](.github/workflows/catalog.yml) opens pull requests with security fixes and new
+  majors. It only mentions new PostgreSQL majors, and leaves ordinary patches out. To see what it
+  would change: `node app/tools/update-catalog/update.mjs --mode security --dry-run`.
 - Translations: see [`app/locales/README.md`](app/locales/README.md).
 
 ## License

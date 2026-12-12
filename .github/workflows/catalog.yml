@@ -1,0 +1,112 @@
+name: Catalog
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only report, without pull requests
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: catalog
+
+jobs:
+  update:
+    name: ${{ matrix.title }}
+    if: github.repository == 'butialabs/localwi' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: security
+            title: Catalog security updates
+          - mode: major
+            title: Catalog new majors
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      - name: Look for versions
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+          MODE: ${{ matrix.mode }}
+        run: |
+          code=0
+          node app/tools/update-catalog/update.mjs --mode "$MODE" --report "$RUNNER_TEMP/report.md" || code=$?
+          if [ -f "$RUNNER_TEMP/report.md" ]; then cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          # 2: some lookups failed; the rest is still good.
+          if [ "$code" != 0 ] && [ "$code" != 2 ]; then exit "$code"; fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+      - name: Pull request
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: catalog/${{ matrix.mode }}
+          TITLE: ${{ matrix.title }}
+          CODE: ${{ steps.look.outputs.code }}
+        run: |
+          set -euo pipefail
+          pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+
+          if [ "$CODE" = 2 ] && [ -n "$pr" ]; then
+            echo "::warning::Some lookups failed, so #$pr was left as it is."
+            exit 0
+          fi
+          if git diff --quiet -- app/catalog; then
+            if [ -n "$pr" ]; then
+              gh pr close "$pr" --delete-branch --comment "Nothing left to propose: main already has it."
+            fi
+            exit 0
+          fi
+
+          {
+            cat "$RUNNER_TEMP/report.md"
+            printf '\n---\nMerging this offers these versions to everyone at their next weekly sync; installed versions are not touched. '
+            printf 'The workflow rewrites this branch when it finds something new, so make manual changes in another one.\n'
+          } > "$RUNNER_TEMP/body.md"
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -C "$BRANCH"
+          git add app/catalog
+          git commit -m "$TITLE"
+
+          if git fetch origin "$BRANCH" 2>/dev/null && git diff --quiet FETCH_HEAD HEAD -- app/catalog && [ -n "$pr" ]; then
+            echo "#$pr already has these changes."
+            gh pr edit "$pr" --body-file "$RUNNER_TEMP/body.md"
+            exit 0
+          fi
+          git push --force origin "$BRANCH"
+          if [ -n "$pr" ]; then
+            gh pr edit "$pr" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
+          fi
+          # A push made with the workflow's own token starts no other workflow: start CI by hand.
+          gh workflow run ci.yml --ref "$BRANCH"
+
+      - name: Everything could be checked
+        if: steps.look.outputs.code == '2'
+        run: |
+          echo "::error::Some versions couldn't be checked; the summary lists them."
+          exit 1
