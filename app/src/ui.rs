@@ -852,7 +852,7 @@ pub fn dot_with_tip(ui: &mut egui::Ui, h: Health, tip: &str) -> egui::Response {
 
 /// Frame for code, config and log text: recessed surface, hairline border, padding.
 pub fn code_frame() -> egui::Frame {
-    egui::Frame::default().fill(pal().surface_alt).stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(8.0).inner_margin(Margin::same(10))
+    egui::Frame::default().fill(pal().surface_alt).stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(2.0).inner_margin(Margin::same(S3 as i8))
 }
 
 /// Editable code text: at least `rows` tall, scrolling both ways past `max_h`.

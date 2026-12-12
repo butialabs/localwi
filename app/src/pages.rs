@@ -230,17 +230,46 @@ fn read_log(p: &Path) -> String {
 /// Read-only, selectable log text scrolled to its end. `height`: None takes the room left.
 fn log_box(ui: &mut egui::Ui, id: &str, text: &str, height: Option<f32>) {
     let h = height.unwrap_or_else(|| ui.available_height()).max(160.0);
-    ui::code_frame().show(ui, |ui| {
-        egui::ScrollArea::both().id_salt(id).auto_shrink([false, false]).max_height(h - 20.0).min_scrolled_height(h - 20.0).stick_to_bottom(true).show(
-            ui,
-            |ui| {
-                let mut t = text;
-                ui.add(
-                    egui::TextEdit::multiline(&mut t).font(egui::FontId::monospace(12.5)).frame(false).desired_width(f32::INFINITY).margin(egui::Margin::ZERO),
-                );
-            },
-        );
+    let frame = ui::code_frame();
+    let inner = h - frame.total_margin().sum().y;
+    frame.show(ui, |ui| {
+        egui::ScrollArea::both().id_salt(id).auto_shrink([false, false]).max_height(inner).min_scrolled_height(inner).stick_to_bottom(true).show(ui, |ui| {
+            let mut t = text;
+            ui.add(egui::TextEdit::multiline(&mut t).font(egui::FontId::monospace(12.5)).frame(false).desired_width(f32::INFINITY).margin(egui::Margin::ZERO));
+        });
     });
+}
+
+fn log_toolbar(ui: &mut egui::Ui, id: &str, lv: &mut LogView, files: &[PathBuf]) -> Option<PathBuf> {
+    let mut pick = None;
+    let current = lv.path.clone();
+    ui::toolbar(
+        ui,
+        id,
+        |ui| {
+            egui::ComboBox::from_id_salt(id).selected_text(file_name(&current)).width(ui::fit(ui, 260.0)).show_ui(ui, |ui| {
+                for f in files {
+                    if ui.selectable_label(*f == current, file_name(f)).clicked() {
+                        pick = Some(f.clone());
+                    }
+                }
+            });
+        },
+        // Right to left.
+        |ui| {
+            if ui::secondary(ui, "Copy").clicked() {
+                ui.ctx().copy_text(lv.text.clone());
+            }
+            if ui::secondary(ui, "Clear").clicked() {
+                let _ = std::fs::write(&lv.path, "");
+                lv.text = read_log(&lv.path);
+            }
+            if ui::secondary(ui, "Refresh").clicked() {
+                lv.text = read_log(&lv.path);
+            }
+        },
+    );
+    pick
 }
 
 /// File picker, then the requests table (access log) or the text. `pinned`: the "Pin on top"
@@ -254,38 +283,20 @@ fn project_log_body(
     filter: &mut String,
     pinned: Option<&mut bool>,
 ) -> Option<PathBuf> {
-    let mut pick = None;
+    let pick = log_toolbar(ui, "projlog", lv, files);
     ui.horizontal_wrapped(|ui| {
-        egui::ComboBox::from_id_salt("projlog").selected_text(file_name(&lv.path)).width(260.0).show_ui(ui, |ui| {
-            for f in files {
-                if ui.selectable_label(*f == lv.path, file_name(f)).clicked() {
-                    pick = Some(f.clone());
-                }
-            }
-        });
+        ui.spacing_mut().item_spacing.x = ui::S4;
         ui.checkbox(follow, crate::i18n::tr("Follow")).on_hover_text(crate::i18n::tr("Reload every 2 seconds"));
         if let Some(pinned) = pinned {
             ui.checkbox(pinned, crate::i18n::tr("Pin on top")).on_hover_text(crate::i18n::tr("Keep this window above the others"));
         }
-        if ui::secondary(ui, "Refresh").clicked() {
-            lv.text = read_log(&lv.path);
-        }
-        if ui::secondary(ui, "Clear").clicked() {
-            let _ = std::fs::write(&lv.path, "");
-            lv.text = read_log(&lv.path);
-        }
-        if ui::secondary(ui, "Open in editor").clicked() {
-            services::edit_file(&lv.path);
-        }
-        if ui::secondary(ui, "Copy").clicked() {
-            ui.ctx().copy_text(lv.text.clone());
+        if is_access {
+            ui::search(ui, filter, "Filter by path, method or status", 300.0);
         }
     });
-    ui.add_space(ui::S2);
+    ui.add_space(ui::S1);
     if is_access {
-        ui::search(ui, filter, "Filter by path, method or status", 220.0);
-        ui.add_space(ui::S1);
-        requests_table(ui, &lv.text, filter);
+        egui::ScrollArea::vertical().id_salt("proj_requests").auto_shrink([false, false]).show(ui, |ui| requests_table(ui, &lv.text, filter));
     } else {
         log_box(ui, "proj_log", &lv.text, None);
     }
@@ -310,7 +321,7 @@ fn project_log_inside(
     egui::Window::new(crate::trf!("Logs: {name}", name))
         .open(open)
         .default_size(size)
-        .min_size([420.0, 240.0])
+        .min_size([480.0, 280.0])
         .resizable(true)
         .show(ctx, |ui| pick = project_log_body(ui, lv, files, is_access, follow, filter, None));
     pick
@@ -1656,36 +1667,7 @@ impl App {
             }
         }
         let Some(lv) = &mut self.log_view else { return };
-        let mut pick: Option<PathBuf> = None;
-        let current = lv.path.clone();
-        ui::toolbar(
-            ui,
-            "logs",
-            |ui| {
-                egui::ComboBox::from_id_salt("logfile").selected_text(file_name(&current)).width(ui::fit(ui, 220.0)).show_ui(ui, |ui| {
-                    for f in &files {
-                        if ui.selectable_label(*f == current, file_name(f)).clicked() {
-                            pick = Some(f.clone());
-                        }
-                    }
-                });
-            },
-            |ui| {
-                if ui::secondary(ui, "Clear").clicked() {
-                    let _ = std::fs::write(&lv.path, "");
-                    lv.text = read_log(&lv.path);
-                }
-                if ui::secondary(ui, "Open in editor").clicked() {
-                    services::edit_file(&lv.path);
-                }
-                if ui::secondary(ui, "Copy").clicked() {
-                    ui.ctx().copy_text(lv.text.clone());
-                }
-                if ui::secondary(ui, "Refresh").clicked() {
-                    lv.text = read_log(&lv.path);
-                }
-            },
-        );
+        let pick = log_toolbar(ui, "logfile", lv, &files);
         if let Some(p) = pick {
             lv.text = read_log(&p);
             lv.path = p;
@@ -1729,7 +1711,7 @@ impl App {
                     .with_title(format!("{} · {}", crate::trf!("Logs: {name}", name), crate::APP_NAME))
                     .with_icon(icon)
                     .with_inner_size([900.0, 560.0])
-                    .with_min_inner_size([420.0, 240.0])
+                    .with_min_inner_size([480.0, 280.0])
                     .with_window_level(level);
                 ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("project_log"), builder, |ctx, class| {
                     // No second window on this system: show it inside the main one.
@@ -1737,7 +1719,8 @@ impl App {
                         pick = project_log_inside(ctx, name, &mut open, lv, &files, is_access, &mut follow, &mut filter);
                         return;
                     }
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    let frame = egui::Frame::central_panel(&ctx.style()).inner_margin(ui::S4);
+                    egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
                         pick = project_log_body(ui, lv, &files, is_access, &mut follow, &mut filter, Some(&mut pinned));
                     });
                     if ctx.input(|i| i.viewport().close_requested()) {

@@ -12,6 +12,7 @@ mod git;
 mod i18n;
 mod icons;
 mod instance;
+mod markdown;
 mod mcp;
 mod modules;
 mod pages;
@@ -596,10 +597,11 @@ impl App {
                 Ok("logs") => app.svc_tab = SvcTab::Logs,
                 Ok("tools") => app.pref_tab = PrefTab::Tools,
                 Ok("ai") => app.pref_tab = PrefTab::Ai,
+                Ok("updates") => app.pref_tab = PrefTab::Updates,
                 _ => {}
             }
         }
-        // Screenshots: LOCALWI_PAGE=addsite|addproject|adddocker|edit:<name>|procfile|cron|hosts|activity|preferences|<service key>
+        // Screenshots: LOCALWI_PAGE=addsite|addproject|adddocker|edit:<name>|procfile|cron|hosts|activity|preferences|logs:<name>|<service key>
         if let Ok(p) = std::env::var("LOCALWI_PAGE") {
             match p.as_str() {
                 "addsite" => app.open_editor(None, None),
@@ -609,6 +611,11 @@ impl App {
                 p if p.starts_with("edit:") => {
                     if let Some(i) = app.sites.iter().position(|s| s.name == p[5..]) {
                         app.open_editor(Some(i), None);
+                    }
+                }
+                p if p.starts_with("logs:") => {
+                    if let Some(i) = app.sites.iter().position(|s| s.name == p[5..]) {
+                        app.open_project_log(i);
                     }
                 }
                 "sites" | "projects" => app.page = Page::Overview,
