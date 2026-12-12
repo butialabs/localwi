@@ -627,7 +627,15 @@ mod tests {
     use super::*;
 
     fn comp(slug: &str, v: &str, status: &str) -> Component {
-        Component { kind: CompKind::Plugin, slug: slug.into(), name: String::new(), version: Some(v.into()), status: status.into(), update: None, update_uri: None }
+        Component {
+            kind: CompKind::Plugin,
+            slug: slug.into(),
+            name: String::new(),
+            version: Some(v.into()),
+            status: status.into(),
+            update: None,
+            update_uri: None,
+        }
     }
 
     /// Needs a real site: LOCALWI_PHP=<php.exe> LOCALWI_WP_SITE=<folder>

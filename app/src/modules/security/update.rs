@@ -321,7 +321,8 @@ pub fn update_project(
         commits += usize::from(results.iter().any(|r| r.sha.is_some()));
         for (i, mut new) in idx.into_iter().zip(results) {
             let old = &rec.items[i];
-            new.output = format!("{}\n--- Alone it failed: {}\n--- Then together with the others:\n\n{}", old.output, old.error.clone().unwrap_or_default(), new.output);
+            new.output =
+                format!("{}\n--- Alone it failed: {}\n--- Then together with the others:\n\n{}", old.output, old.error.clone().unwrap_or_default(), new.output);
             if new.status == ItemStatus::Failed {
                 new.error = Some(format!("{} Together with the others: {}", old.error.clone().unwrap_or_default(), new.error.unwrap_or_default()));
             }
@@ -706,11 +707,7 @@ mod tests {
             direct: true,
             advisory: None,
         };
-        let items = vec![
-            it("pestphp/pest", "4.7.8", "5.4.0"),
-            it("pestphp/pest-plugin-laravel", "4.1.0", "5.0.1"),
-            it("phpunit/phpunit", "12.5.33", "13.5.2"),
-        ];
+        let items = vec![it("pestphp/pest", "4.7.8", "5.4.0"), it("pestphp/pest-plugin-laravel", "4.1.0", "5.0.1"), it("phpunit/phpunit", "12.5.33", "13.5.2")];
         let rec = update_project(&tools, None, "t", &root, items, GitMode::None, false, &|s| eprintln!("{s}"));
         for r in &rec.items {
             eprintln!("{} {:?} now={:?} err={:?}", r.item.name, r.status, r.now, r.error);
