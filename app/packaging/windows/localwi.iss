@@ -5,9 +5,7 @@
 ; folder must be writable by the user: the installer refuses one that isn't (Program Files,
 ; Windows...), because Localwi and its updater could not write there later.
 ;
-; Signing: release.yml signs localwi.exe before this script packs it and signs the finished
-; setup.exe afterwards (SignPath). The uninstaller (unins000.exe) stays unsigned: Inno can only
-; sign it during compilation with a local SignTool, which the SignPath flow doesn't provide.
+; Not signed: Windows SmartScreen may warn the first time the installer runs.
 ;
 ; Built by .github/workflows/release.yml:
 ;   ISCC /DAppVersion=0.4.0 /DArch=x64 /DSourceDir=<folder with localwi.exe> /O<out> localwi.iss
