@@ -218,9 +218,9 @@ impl App {
             ui.label(RichText::new(text).color(color));
             if let State::Available { notes, page, .. } = &state {
                 if !notes.trim().is_empty() {
-                    egui::Frame::default().fill(ui::pal().surface_alt).corner_radius(8.0).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
+                    ui::code_frame().show(ui, |ui| {
                         egui::ScrollArea::vertical().max_height(140.0).show(ui, |ui| {
-                            ui.label(RichText::new(notes).size(ui::T_SMALL));
+                            crate::markdown::show(ui, notes, ui::T_SMALL);
                         });
                     });
                 }
@@ -276,8 +276,9 @@ impl App {
                                 if note.body.trim().is_empty() {
                                     ui.label(ui::muted("No release notes."));
                                 } else {
-                                    ui.label(&note.body);
+                                    crate::markdown::show(ui, &note.body, ui::T_BODY);
                                 }
+                                ui.add_space(ui::S2);
                                 if ui::secondary(ui, "Open the release page").clicked() {
                                     services::open_url(&note.page);
                                 }
