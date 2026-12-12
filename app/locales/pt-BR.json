@@ -397,6 +397,7 @@
     "Local CA": "CA local",
     "Local CA made. Trust it so browsers accept your projects' certificates.": "CA local criada. Confie nela para os navegadores aceitarem os certificados dos seus projetos.",
     "Localwi answers no AI client, whatever the client's or a project's configuration says: no tools, no control channel, and it is never opened by one.": "O Localwi não responde a nenhum cliente de IA, não importa o que diga a configuração do cliente ou de um projeto: sem ferramentas, sem canal de controle, e nunca é aberto por um deles.",
+    "Localwi is already open.": "O Localwi já está aberto.",
     "Localwi isn't running from Localwi.app.": "O Localwi não está rodando a partir do Localwi.app.",
     "Localwi keeps its addresses between \"{begin}\" and \"{end}\" and only ever replaces that block; the rest of the file is yours.": "O Localwi mantém seus endereços entre \"{begin}\" e \"{end}\" e só substitui esse bloco; o resto do arquivo é seu.",
     "Localwi writes this file from your projects, so edit the projects instead.": "O Localwi gera este arquivo a partir dos seus projetos, então edite os projetos.",

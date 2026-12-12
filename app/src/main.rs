@@ -11,6 +11,7 @@ mod docker;
 mod git;
 mod i18n;
 mod icons;
+mod instance;
 mod mcp;
 mod modules;
 mod pages;
@@ -113,6 +114,27 @@ fn main() -> eframe::Result<()> {
         std::process::exit(selftest::run(&args[i + 1..]));
     }
     let screenshot = args.iter().position(|a| a == "--screenshot").and_then(|i| args.get(i + 1)).map(PathBuf::from);
+
+    let _lock = if screenshot.is_some() {
+        None
+    } else {
+        let wait = Duration::from_secs(if args.iter().any(|a| a == updater::AFTER_UPDATE) { 60 } else { 0 });
+        match instance::acquire(wait) {
+            Ok(Some(lock)) => Some(lock),
+            Ok(None) => {
+                if !args.iter().any(|a| a == "--background") && !instance::show_running(Duration::from_secs(5)) {
+                    i18n::set(&Settings::load().language);
+                    rfd::MessageDialog::new().set_title(APP_NAME).set_description(i18n::tr("Localwi is already open.")).show();
+                }
+                return Ok(());
+            }
+            // Never keep Localwi from opening because of the lock file itself.
+            Err(e) => {
+                eprintln!("instance lock: {e}");
+                None
+            }
+        }
+    };
 
     let icon = icons::egui_icon(tray::Status::Stopped);
     let mut viewport =
@@ -414,6 +436,11 @@ impl App {
             });
         }
         let hwnd = window_hwnd(cc);
+        if screenshot.is_none() {
+            if let Err(e) = instance::publish(hwnd) {
+                log.push(format!("Opening Localwi again won't show this window: {e}"));
+            }
+        }
         let tray = if screenshot.is_none() {
             let installed: Vec<(ServiceKind, String)> = ALL_SERVICES
                 .iter()
