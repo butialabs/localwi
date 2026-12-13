@@ -619,6 +619,10 @@ pub fn start(settings: &Settings, kind: ServiceKind) -> Result<ManagedChild, Str
             if !cfg!(windows) {
                 cmd.arg("-k").arg(platform::postgres_socket_dir());
             }
+            #[cfg(windows)]
+            {
+                cmd = crate::unprivileged::wrap(cmd).map_err(|e| format!("Failed: {} ({e})", def.name))?;
+            }
         }
         ServiceKind::MongoDb => {
             let data = settings.data_dir.join("mongodb");

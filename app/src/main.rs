@@ -34,6 +34,8 @@ mod tools;
 mod tray;
 mod tunnel;
 mod ui;
+#[cfg(windows)]
+mod unprivileged;
 mod updater;
 
 use std::collections::{HashMap, HashSet};
@@ -69,6 +71,12 @@ fn main() -> eframe::Result<()> {
     #[cfg(unix)]
     platform::prepare_env();
     let args: Vec<String> = std::env::args().collect();
+    #[cfg(windows)]
+    if let [_, flag, exe, ..] = args.as_slice() {
+        if flag == unprivileged::ARG {
+            std::process::exit(unprivileged::run(exe));
+        }
+    }
     // Started by the updater: wait for the old version to stop its services so their ports are free.
     if let Some(pid) = args.iter().position(|a| a == updater::AFTER_UPDATE).and_then(|i| args.get(i + 1)).and_then(|p| p.parse::<u32>().ok()) {
         updater::wait_for_exit(pid, std::time::Duration::from_secs(30));
