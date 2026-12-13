@@ -16,11 +16,7 @@ struct Span {
 #[derive(Debug, PartialEq)]
 enum Block {
     Heading(usize, Vec<Span>),
-    Item {
-        depth: usize,
-        marker: String,
-        text: Vec<Span>,
-    },
+    Item { depth: usize, marker: String, text: Vec<Span> },
     Paragraph(Vec<Vec<Span>>),
     Code(String),
 }
