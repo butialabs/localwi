@@ -8,27 +8,27 @@
       }
     },
     {
-      "name": "MariaDB", "version": "11.4.4",
+      "name": "MariaDB", "version": "11.4.14",
       "downloads": {
-        "windows-x64": {"url": "https://archive.mariadb.org/mariadb-11.4.4/winx64-packages/mariadb-11.4.4-winx64.zip", "folder": "mariadb-11.4.4-winx64"}
+        "windows-x64": {"url": "https://archive.mariadb.org/mariadb-11.4.14/winx64-packages/mariadb-11.4.14-winx64.zip", "folder": "mariadb-11.4.14-winx64"}
       }
     },
     {
-      "name": "MariaDB", "version": "10.11.10",
+      "name": "MariaDB", "version": "10.11.20",
       "downloads": {
-        "windows-x64": {"url": "https://archive.mariadb.org/mariadb-10.11.10/winx64-packages/mariadb-10.11.10-winx64.zip", "folder": "mariadb-10.11.10-winx64"}
+        "windows-x64": {"url": "https://archive.mariadb.org/mariadb-10.11.20/winx64-packages/mariadb-10.11.20-winx64.zip", "folder": "mariadb-10.11.20-winx64"}
       }
     },
     {
-      "name": "MySQL", "version": "8.4.3",
+      "name": "MySQL", "version": "8.4.13",
       "downloads": {
-        "windows-x64": {"url": "https://cdn.mysql.com/archives/mysql-8.4/mysql-8.4.3-winx64.zip", "folder": "mysql-8.4.3-winx64"}
+        "windows-x64": {"url": "https://cdn.mysql.com/archives/mysql-8.4/mysql-8.4.13-winx64.zip", "folder": "mysql-8.4.13-winx64"}
       }
     },
     {
-      "name": "MySQL", "version": "8.0.40",
+      "name": "MySQL", "version": "8.0.45",
       "downloads": {
-        "windows-x64": {"url": "https://cdn.mysql.com/archives/mysql-8.0/mysql-8.0.40-winx64.zip", "folder": "mysql-8.0.40-winx64"}
+        "windows-x64": {"url": "https://cdn.mysql.com/archives/mysql-8.0/mysql-8.0.45-winx64.zip", "folder": "mysql-8.0.45-winx64"}
       }
     },
     {

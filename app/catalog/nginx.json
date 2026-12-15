@@ -2,15 +2,15 @@
   "service": "nginx",
   "packages": [
     {
-      "name": "Nginx", "version": "1.29.4",
+      "name": "Nginx", "version": "1.30.9",
       "downloads": {
-        "windows-x64": {"url": "https://nginx.org/download/nginx-1.29.4.zip", "folder": "nginx-1.29.4"}
+        "windows-x64": {"url": "https://nginx.org/download/nginx-1.30.9.zip", "folder": "nginx-1.30.9"}
       }
     },
     {
-      "name": "Nginx", "version": "1.30.6",
+      "name": "Nginx", "version": "1.30.9",
       "downloads": {
-        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/f68407657ad294471eb4b2e65d193df26edf729f.tar.gz", "nix": "nginx", "folder": "nginx-1.30.6"}
+        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/5845f98838c97f955775009bea141c8e442b692c.tar.gz", "nix": "nginx", "folder": "nginx-1.30.9"}
       }
     }
   ]
