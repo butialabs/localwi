@@ -1131,7 +1131,7 @@ impl App {
         std::thread::spawn(move || {
             let msg = if on {
                 match services::add_to_user_path_first(&dir) {
-                    Ok(true) => Some(Ok(crate::trf!("{dir} was added to your PATH. Open a new terminal to use the commands.", dir = dir.display()))),
+                    Ok(true) => Some(Ok(crate::trf!("{dir} was added to your PATH. Open a new terminal to use the commands: windows and tabs already open, Windows Terminal included, keep the old PATH.", dir = dir.display()))),
                     Ok(false) if changed => Some(Ok(crate::i18n::trs("Command line updated: new terminals use it.").to_string())),
                     Ok(false) => None,
                     Err(e) => Some(Err(crate::trf!("Couldn't add {dir} to your PATH: {e}", dir = dir.display(), e))),

@@ -963,7 +963,7 @@
     "{can} update(s) available": "{can} update(s) available",
     "{core} {version}  ·  PHP {php}  ·  audited {when} with {how}": "{core} {version}  ·  PHP {php}  ·  audited {when} with {how}",
     "{crit} critical": "{crit} critical",
-    "{dir} was added to your PATH. Open a new terminal to use the commands.": "{dir} was added to your PATH. Open a new terminal to use the commands.",
+    "{dir} was added to your PATH. Open a new terminal to use the commands: windows and tabs already open, Windows Terminal included, keep the old PATH.": "{dir} was added to your PATH. Open a new terminal to use the commands: windows and tabs already open, Windows Terminal included, keep the old PATH.",
     "{dir} was taken off your PATH.": "{dir} was taken off your PATH.",
     "{e} The audit reads the sites' files instead, without update or database information.": "{e} The audit reads the sites' files instead, without update or database information.",
     "{files}. The database stays as it is.": "{files}. The database stays as it is.",
