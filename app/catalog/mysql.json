@@ -2,6 +2,18 @@
   "service": "mysql",
   "packages": [
     {
+      "name": "MariaDB", "version": "12.3.4",
+      "downloads": {
+        "windows-x64": {"url": "https://archive.mariadb.org/mariadb-12.3.4/winx64-packages/mariadb-12.3.4-winx64.zip", "folder": "mariadb-12.3.4-winx64"}
+      }
+    },
+    {
+      "name": "MySQL", "version": "9.7.4",
+      "downloads": {
+        "windows-x64": {"url": "https://cdn.mysql.com/archives/mysql-9.7/mysql-9.7.4-winx64.zip", "folder": "mysql-9.7.4-winx64"}
+      }
+    },
+    {
       "name": "MariaDB", "version": "11.8.9",
       "downloads": {
         "windows-x64": {"url": "https://archive.mariadb.org/mariadb-11.8.9/winx64-packages/mariadb-11.8.9-winx64.zip", "folder": "mariadb-11.8.9-winx64"}

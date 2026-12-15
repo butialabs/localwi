@@ -2,6 +2,19 @@
   "service": "php",
   "packages": [
     {
+      "name": "PHP", "version": "8.6.0",
+      "downloads": {
+        "windows-x64": {"url": "https://windows.php.net/downloads/releases/archives/php-8.6.0-nts-Win32-vs18-x64.zip", "folder": "php-8.6.0-nts-Win32-vs18-x64", "xdebug": "https://downloads.php.net/~windows/pecl/releases/xdebug/3.5.3/php_xdebug-3.5.3-8.6-nts-vs18-x64.zip", "pecl": {"apcu": "https://downloads.php.net/~windows/pecl/releases/apcu/5.1.28/php_apcu-5.1.28-8.6-nts-vs18-x64.zip", "imagick": "https://downloads.php.net/~windows/pecl/releases/imagick/3.8.1/php_imagick-3.8.1-8.6-nts-vs18-x64.zip", "mongodb": "https://downloads.php.net/~windows/pecl/releases/mongodb/2.5.10/php_mongodb-2.5.10-8.6-nts-vs18-x64.zip", "redis": "https://downloads.php.net/~windows/pecl/releases/redis/6.3.0/php_redis-6.3.0-8.6-nts-vs18-x64.zip"}},
+        "macos-arm64": {"url": "https://github.com/NixOS/nixpkgs/archive/5845f98838c97f955775009bea141c8e442b692c.tar.gz", "nix": "php86", "folder": "php-8.6.0", "pecl": {"apcu": "php86Extensions.apcu", "imagick": "php86Extensions.imagick", "mongodb": "php86Extensions.mongodb"}}
+      }
+    },
+    {
+      "name": "PHP", "version": "8.5.13",
+      "downloads": {
+        "windows-x64": {"url": "https://windows.php.net/downloads/releases/archives/php-8.5.13-nts-Win32-vs17-x64.zip", "folder": "php-8.5.13-nts-Win32-vs17-x64", "xdebug": "https://downloads.php.net/~windows/pecl/releases/xdebug/3.5.3/php_xdebug-3.5.3-8.5-nts-vs17-x64.zip", "pecl": {"apcu": "https://downloads.php.net/~windows/pecl/releases/apcu/5.1.28/php_apcu-5.1.28-8.5-nts-vs17-x64.zip", "imagick": "https://downloads.php.net/~windows/pecl/releases/imagick/3.8.1/php_imagick-3.8.1-8.5-nts-vs17-x64.zip", "mongodb": "https://downloads.php.net/~windows/pecl/releases/mongodb/2.5.10/php_mongodb-2.5.10-8.5-nts-vs17-x64.zip", "redis": "https://downloads.php.net/~windows/pecl/releases/redis/6.3.0/php_redis-6.3.0-8.5-nts-vs17-x64.zip"}}
+      }
+    },
+    {
       "name": "PHP", "version": "8.4.12",
       "downloads": {
         "windows-x64": {"url": "https://windows.php.net/downloads/releases/archives/php-8.4.12-nts-Win32-vs17-x64.zip", "folder": "php-8.4.12-nts-Win32-vs17-x64", "xdebug": "https://downloads.php.net/~windows/pecl/releases/xdebug/3.5.3/php_xdebug-3.5.3-8.4-nts-vs17-x64.zip", "pecl": {"apcu": "https://downloads.php.net/~windows/pecl/releases/apcu/5.1.28/php_apcu-5.1.28-8.4-nts-vs17-x64.zip", "imagick": "https://downloads.php.net/~windows/pecl/releases/imagick/3.8.1/php_imagick-3.8.1-8.4-nts-vs17-x64.zip", "mongodb": "https://downloads.php.net/~windows/pecl/releases/mongodb/2.5.0/php_mongodb-2.5.0-8.4-nts-vs17-x64.zip", "redis": "https://downloads.php.net/~windows/pecl/releases/redis/6.3.0/php_redis-6.3.0-8.4-nts-vs17-x64.zip"}}
