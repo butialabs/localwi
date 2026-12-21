@@ -2,15 +2,15 @@
   "service": "postgresql",
   "packages": [
     {
-      "name": "PostgreSQL", "version": "17.2",
+      "name": "PostgreSQL", "version": "17.12",
       "downloads": {
-        "windows-x64": {"url": "https://get.enterprisedb.com/postgresql/postgresql-17.2-1-windows-x64-binaries.zip", "folder": "postgresql-17.2"}
+        "windows-x64": {"url": "https://get.enterprisedb.com/postgresql/postgresql-17.12-1-windows-x64-binaries.zip", "folder": "postgresql-17.12"}
       }
     },
     {
-      "name": "PostgreSQL", "version": "16.6",
+      "name": "PostgreSQL", "version": "16.16",
       "downloads": {
-        "windows-x64": {"url": "https://get.enterprisedb.com/postgresql/postgresql-16.6-1-windows-x64-binaries.zip", "folder": "postgresql-16.6"}
+        "windows-x64": {"url": "https://get.enterprisedb.com/postgresql/postgresql-16.16-1-windows-x64-binaries.zip", "folder": "postgresql-16.16"}
       }
     },
     {

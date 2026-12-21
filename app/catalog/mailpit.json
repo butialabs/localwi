@@ -2,11 +2,11 @@
   "service": "mailpit",
   "packages": [
     {
-      "name": "Mailpit", "version": "1.27.0",
+      "name": "Mailpit", "version": "1.35.1",
       "downloads": {
-        "windows-x64": {"url": "https://github.com/axllent/mailpit/releases/download/v1.27.0/mailpit-windows-amd64.zip", "folder": "1.27.0"},
-        "windows-arm64": {"url": "https://github.com/axllent/mailpit/releases/download/v1.27.0/mailpit-windows-arm64.zip", "folder": "1.27.0"},
-        "macos-arm64": {"url": "https://github.com/axllent/mailpit/releases/download/v1.27.0/mailpit-darwin-arm64.tar.gz", "folder": "1.27.0"}
+        "windows-x64": {"url": "https://github.com/axllent/mailpit/releases/download/v1.35.1/mailpit-windows-amd64.zip", "folder": "1.35.1"},
+        "windows-arm64": {"url": "https://github.com/axllent/mailpit/releases/download/v1.35.1/mailpit-windows-arm64.zip", "folder": "1.35.1"},
+        "macos-arm64": {"url": "https://github.com/axllent/mailpit/releases/download/v1.35.1/mailpit-darwin-arm64.tar.gz", "folder": "1.35.1"}
       }
     }
   ]
