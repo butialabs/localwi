@@ -1,10 +1,11 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 PackageIdentifier: Butialabs.Localwi
 PackageVersion: 0.9.0
 PackageLocale: en-US
 Publisher: Butialabs
 PublisherUrl: https://github.com/butialabs
 PublisherSupportUrl: https://github.com/butialabs/localwi/issues
+PrivacyUrl: https://github.com/butialabs/localwi/blob/main/PRIVACY.md
 PackageName: Localwi
 PackageUrl: https://github.com/butialabs/localwi
 License: AGPL-3.0
@@ -26,4 +27,4 @@ Tags:
 - redis
 ReleaseNotesUrl: https://github.com/butialabs/localwi/releases/tag/0.9.0
 ManifestType: defaultLocale
-ManifestVersion: 1.10.0
+ManifestVersion: 1.28.0

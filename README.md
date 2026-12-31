@@ -129,7 +129,8 @@ move it to Applications.
 ## Security notes
 
 Localwi is built for one account on a development machine. Report security problems as described
-in [SECURITY.md](.github/SECURITY.md).
+in [SECURITY.md](.github/SECURITY.md). What Localwi stores and which servers it contacts:
+[PRIVACY.md](PRIVACY.md).
 
 ## Building from source
 
